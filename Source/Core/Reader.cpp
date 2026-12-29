@@ -197,6 +197,7 @@ struct Stem
     int staff = -1;
     int tremoloWith = -1;                // the other stem of a two-note tremolo
     int tremoloStrokes = 0;
+    int ownStrokes = 0;                 // tremolo strokes across this stem alone
 };
 
 struct Item
@@ -670,6 +671,19 @@ void PageReader::findBeams()
         if (std::abs (s.dy()) > 4.0 * std::abs (s.dx())) continue;
         const double sp = spaceNear (s.a.x, s.a.y);
         if (s.thickness < 0.22 * sp || s.thickness > 0.85 * sp || s.length() < 0.5 * sp) continue;
+
+        // A short stroke across one stem, sticking out both sides, is a
+        // tremolo on that note; beams run from stem to stem.
+        int across = -1;
+        if (s.length() < 2.2 * sp)
+            for (size_t k = 0; k < stems.size(); ++k)
+            {
+                const auto& st = stems[k];
+                if (st.x < s.minX() + 0.35 * sp || st.x > s.maxX() - 0.35 * sp) continue;
+                const double y = s.yAt (st.x);
+                if (y > st.y0 - 0.3 * sp && y < st.y1 + 0.3 * sp) across = static_cast<int> (k);
+            }
+        if (across >= 0) { ++stems[static_cast<size_t> (across)].ownStrokes; segmentTaken[i] = true; continue; }
         beamSegs.push_back (static_cast<int> (i));
     }
 
@@ -843,6 +857,7 @@ void PageReader::buildItems()
             beams = std::max (static_cast<int> (st.levels.size()), st.flags);
             it.dir = st.dir;
             it.slash = st.slash;
+            if (st.ownStrokes > 0 && st.ownStrokes <= 4 && st.tremoloWith < 0) { it.tremolo = st.ownStrokes; it.tremoloType = 1; }
         }
         switch (kind)
         {
@@ -1797,8 +1812,11 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             // ... or as a number in a text font ("8", "15").
             for (const auto& t : page.texts)
             {
+                // It stands centred on the clef (LilyPond: within 0.3 of a space).
+                // The number of bar 8 or 15 stands over the line's beginning, off to
+                // the left, and says nothing about octaves.
                 if (t.text != "8" && t.text != "15") continue;
-                if (t.box.cx() < g.box.x0 - 0.3 * sp || t.box.cx() > g.box.x1 + 0.3 * sp) continue;
+                if (std::abs (t.box.cx() - g.box.cx()) > 0.45 * sp) continue;
                 const int by = t.text == "8" ? 1 : 2;
                 if (t.box.y0 >= g.box.y1 - 0.7 * sp && t.box.y0 <= g.box.y1 + 1.5 * sp) c.octave = -by;
                 else if (t.box.y1 <= g.box.y0 + 0.7 * sp && t.box.y1 >= g.box.y0 - 1.5 * sp) c.octave = by;
@@ -2180,6 +2198,19 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     if (m.cx < b.minX() - 0.5 * sp || m.cx > b.maxX() + 0.5 * sp) continue;
                     const double d = std::abs (b.yAt (std::clamp (m.cx, b.minX(), b.maxX())) - m.cy);
                     if (d < bestD) { bestD = d; bestBeam = bi; }
+                }
+                // The number can stand on the other side of its notes from the beam.
+                if (bestBeam < 0)
+                {
+                    double bestOff = 0.6 * sp;
+                    for (int bi : beamSegs)
+                    {
+                        const auto& b = page.segments[static_cast<size_t> (bi)];
+                        const double y = (b.a.y + b.b.y) * 0.5;
+                        if (nearestStaff (b.minX(), y) != m.staff || std::abs (y - m.cy) > 9.0 * sp) continue;
+                        const double off = std::abs ((b.minX() + b.maxX()) * 0.5 - m.cx);
+                        if (off < bestOff) { bestOff = off; bestBeam = bi; }
+                    }
                 }
                 if (bestBeam >= 0)
                     for (size_t i = 0; i < items.size(); ++i)
@@ -3217,6 +3248,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                     for (auto& d : sb.directions) { d.staff = staffNo; m.directions.push_back (d); }
                     for (auto& c : sb.clefs) { c.staff = staffNo; m.clefs.push_back (c); }
                     m.places.push_back ({ sb.page, sb.box, sb.settled });
+                    if (std::getenv ("ANS_DEBUG_BARS") != nullptr)
+                        std::fprintf (stderr, "BAR %d page %d box %.1f %.1f %.1f %.1f\n", globalBar + 1, sb.page + 1, sb.box.x0, sb.box.y0, sb.box.x1, sb.box.y1);
                     for (const auto& pr : sb.problems)
                         result.issues.push_back ({ pr.first, sb.page, sb.box, globalBar, p, pr.second });
                 }
