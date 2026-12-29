@@ -26,6 +26,5 @@ still holds the old figures.
 - Run all collections with the new reader; the Mozart baseline must be redone
   (it failed on chord labels, since fixed in compare.py). Then update ACCURACY.md.
 - LilyPond through corpus.py, flagcheck.py, and MuseScore 4 (`ANS_MSCORE`).
-- Decision records 0016 (octave lines) and 0017 (timing), cited in the code, are not written.
 - Dotted barlines inside a bar (Debussy, 15/8) still split it.
-- Note-level confidence, side-by-side proofreading; Dorico, Sibelius, Finale PDFs.
+- Dorico, Sibelius, Finale PDFs.

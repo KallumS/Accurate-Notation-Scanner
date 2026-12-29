@@ -50,7 +50,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     std::function<void (int issue)> onIssueClicked;
     int preferredHeight (int width) const;
-    static constexpr int margin = 12, captionHeight = 26;
+    static constexpr int margin = 12;
+    int columnLeft (int column) const;   // where the print (0) or the reading (1) begins
 
 private:
     Job* job = nullptr;
@@ -62,7 +63,6 @@ private:
     ReadingPainter painter;
     const PageVerdict* pageRead() const;
     float columnWidth (float width) const { return (width - static_cast<float> (margin * (compare ? 3 : 2))) / (compare ? 2.0f : 1.0f); }
-    float top() const { return static_cast<float> (margin + (compare ? captionHeight : 0)); }
     double scale() const;             // of the page's points to this view
     juce::Rectangle<float> onView (const Box&, int column) const;   // column 0 the print, 1 the reading
     void render();
@@ -175,6 +175,7 @@ private:
     // The layout, worked out in resized() for the width and interface size:
     // the toolbar folds into rows and the header grows rather than cropping.
     int toolbarHeight = 56, listWidth = 320, headerHeight = 84;
+    static constexpr int captionHeight = 24;   // "As printed", "As read": above the pages, so they stay as the pages scroll
     int summaryLines = 1, whoLines = 1;
     juce::Rectangle<int> headerTextArea() const;
 

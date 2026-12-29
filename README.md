@@ -37,6 +37,12 @@ So this app reads what the PDF says is there:
   every tie must land on the same pitch. Anything that does not check out is
   marked on the page and listed - never quietly "fixed".
 
+**Compare** shows the page as it was read beside the page as printed, laid out
+the same, so a wrong note shows as a note in the wrong place. Where a warning is
+about particular notes, they are ringed on both. Cmd+G goes to the next one.
+
+![Compare: the page as printed, and as read](docs/window-compare.png)
+
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
 Of 145 songs that passed every check, 94 matched the original exactly; the
@@ -165,5 +171,7 @@ This code is GPL-3.0. The app is built with MuPDF (AGPL-3.0) and JUCE 8, used
 here under its AGPL-3.0 option rather than its commercial licence. GPL-3.0
 allows that combination (section 13), and the AGPL's terms then apply to the
 app as a whole: whoever is given the app must be able to get all its source,
-which is this repository and the versions its build files pin. The SMuFL glyph names are the W3C Music
-Notation Community Group's.
+which is this repository and the versions its build files pin. The SMuFL glyph
+names are the W3C Music Notation Community Group's. The music font the reading
+is drawn in is Bravura, (c) Steinberg, under the SIL Open Font License
+(`Resources/Fonts/Bravura-OFL.txt`).

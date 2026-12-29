@@ -27,7 +27,7 @@ cmake -B build-core -G Ninja -DANS_BUILD_APP=OFF -DANS_SYSTEM_MUPDF=ON && cmake 
 # the app (downloads JUCE)
 cmake -B build -G Ninja -DANS_SYSTEM_MUPDF=ON -DCMAKE_BUILD_TYPE=Release && cmake --build build --target AccurateNotationScanner
 # a picture of the window, no screen needed (start Xvfb :99 first)
-DISPLAY=:99 "build/AccurateNotationScanner_artefacts/Release/Accurate Notation Scanner" --screenshot out.png --select 0 [--interface-size 200] [--chords] a.pdf b.pdf
+DISPLAY=:99 "build/AccurateNotationScanner_artefacts/Release/Accurate Notation Scanner" --screenshot out.png --select 0 [--interface-size 200] [--chords] [--compare] [--issue 4] a.pdf b.pdf
 # the large-corpus check (OpenScore Lieder/Quartets, DCML, music21's corpus; see docs/ACCURACY.md)
 ANS_SCANNER=build-core/notation-scan python3 tools/bigcorpus.py musescore out/ path/to/scores --jobs 4
 python3 tools/bigcorpus.py lilypond out/ path/to/*.ly    # Mutopia: LilyPond's MIDI is the truth; runs code in .ly files, sandbox only
@@ -37,9 +37,10 @@ build-core/notation-scan x.pdf --midi x.mid
 python3 tools/corpus.py --sets bach,real,random --count 40
 python3 tools/flagcheck.py corpus-out musescore    # wrong bars that were NOT marked
 python3 Tests/test_marks.py                        # the counting itself
-# why a file reads wrong
+# why a file reads wrong (or open it in the app with Compare on, 0018)
 ANS_DEBUG_ITEMS=1 build-core/notation-scan x.pdf --stdout -q    # every chord and rest per bar
 ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve and what it joined
+ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar is on the page
 ```
 
 - **Measure every reader change with `tools/corpus.py`, both engravers**, and
@@ -77,6 +78,9 @@ ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve an
   as a name table, never by guessing shapes.
 - **Every issue carries its page and box**: the app outlines it, so a
   message without a place is no use to the user.
+- **The reading beside the print is drawn from the Score** (0018): never copy
+  something over from the page to make the two agree. A warning about certain
+  notes gives their boxes (`Issue::at`).
 - `Xml.*` is Noterator's, copied; keep them alike.
 - **Playback reads the Score, never the PDF** (0008): `Midi.cpp`'s
   `perform()` is the one place notes become sound, for the app and for

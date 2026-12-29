@@ -13,7 +13,8 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
                        │
                        ▼
                 Score + Issues ──MusicXml──▶ .musicxml
-                       │      └──Midi (perform, playOrder)──▶ .mid, playback
+                       │      ├──Midi (perform, playOrder)──▶ .mid, playback
+                       │      └──Reprint──▶ the page as read, beside the print
                        │
                        ▼
         app: list of files, the page with marked bars, the issue list
@@ -37,7 +38,9 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   staff exactly with no notehead at either end (pieces of one line joined).
 - **Reader** does the music, staff by staff and bar by bar (see the
   comments at the top of `Reader.h`), then the whole-score passes: tie
-  consistency, multi-bar rests expanded, pickup bar, the bar check.
+  consistency, octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, the bar check.
+- **Reprint** draws a page again from the Score, as named symbols and lines
+  with places but no fonts, for looking at beside the print (0018).
 - **MusicXml** writes partwise MusicXML 4.0 with exact divisions.
 - **Instruments** names each part's instrument from its printed label
   (Noterator's table) and how it is written against how it sounds (0013).
@@ -59,8 +62,9 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
 One window (`MainComponent`): files on the left (converted two at a time on
 a thread pool), the chosen file's name, summary and instruments, the bars
 that need a look, then the page rendered by MuPDF with them outlined (and
-the chords, with Chords on). A toolbar that folds into rows, and a menu bar
-(File, View with Interface Size, Play). `Theme` holds the family's colours,
+the chords, with Chords on; and, with Compare on, the page as it was read
+beside it, drawn by `ReadingPainter` in Bravura, 0018). A toolbar that folds into rows, and a menu bar
+(File, View with Interface Size and the next place to check, Play). `Theme` holds the family's colours,
 focus ring and click rule; `SystemSettings` reads Increase Contrast (0014).
 `--screenshot` draws the window into a PNG for checking without a screen.
 

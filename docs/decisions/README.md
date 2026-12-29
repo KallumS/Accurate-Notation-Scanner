@@ -20,3 +20,6 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0013](0013-instruments-and-concert-pitch.md) | Instruments from the part names; transposing parts at concert pitch when the page shows them transposed | Accepted |
 | [0014](0014-apples-human-interface-guidelines.md) | The window follows Apple's Human Interface Guidelines, as the family does | Accepted |
 | [0015](0015-a-missing-page-is-said.md) | A score with a page missing is incomplete, and says so | Accepted |
+| [0016](0016-octave-lines-are-followed-or-marked.md) | Octave lines are followed, or marked | Accepted |
+| [0017](0017-timing-settled-over-the-whole-part.md) | Timing is settled over a whole part, or not at all | Accepted |
+| [0018](0018-the-reading-beside-the-print.md) | The reading beside the print; warnings name their notes; no percentages | Accepted |

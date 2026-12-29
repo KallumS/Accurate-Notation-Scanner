@@ -89,20 +89,25 @@ double PagePreview::scale() const
     return p == nullptr ? 1.0 : static_cast<double> (columnWidth (static_cast<float> (getWidth()))) / p->width;
 }
 
-int PagePreview::viewY (double pageY) const { return juce::roundToInt (top() + pageY * scale()); }
+int PagePreview::viewY (double pageY) const { return juce::roundToInt (margin + pageY * scale()); }
+
+int PagePreview::columnLeft (int column) const
+{
+    return margin + juce::roundToInt (static_cast<float> (column) * (columnWidth (static_cast<float> (getWidth())) + static_cast<float> (margin)));
+}
 
 juce::Rectangle<float> PagePreview::onView (const Box& b, int column) const
 {
     const double s = scale();
-    const float left = static_cast<float> (margin) + static_cast<float> (column) * (columnWidth (static_cast<float> (getWidth())) + static_cast<float> (margin));
-    return { left + static_cast<float> (b.x0 * s), top() + static_cast<float> (b.y0 * s), static_cast<float> (b.width() * s), static_cast<float> (b.height() * s) };
+    const auto left = static_cast<float> (columnLeft (column));
+    return { left + static_cast<float> (b.x0 * s), static_cast<float> (margin) + static_cast<float> (b.y0 * s), static_cast<float> (b.width() * s), static_cast<float> (b.height() * s) };
 }
 
 int PagePreview::preferredHeight (int width) const
 {
     const auto* p = pageRead();
     if (p == nullptr) return 400;
-    return juce::roundToInt (top() + columnWidth (static_cast<float> (width)) * static_cast<float> (p->height / p->width)) + margin + 4;
+    return juce::roundToInt (margin + columnWidth (static_cast<float> (width)) * static_cast<float> (p->height / p->width)) + margin + 4;
 }
 
 void PagePreview::setCompare (bool on)
@@ -158,12 +163,6 @@ void PagePreview::paint (juce::Graphics& g)
     for (int column = 0; column < columns; ++column)
     {
         const auto r = onView (whole, column);
-        if (compare)
-        {
-            g.setColour (theme::text);
-            g.setFont (font (14, true));
-            g.drawText (column == 0 ? "As printed" : "As read", r.withY (static_cast<float> (margin) - 4.0f).withHeight (static_cast<float> (captionHeight)), juce::Justification::centredLeft, true);
-        }
         g.setColour (juce::Colours::black.withAlpha (0.4f));
         g.fillRect (r.translated (2, 3));
         g.setOpacity (1.0f);
@@ -234,11 +233,11 @@ void PagePreview::paint (juce::Graphics& g)
             for (const auto& note : is.at)
             {
                 if (note.empty()) continue;
-                const auto ring = onView (note, column).expanded (4.0f);
+                const auto ring = onView (note, column).expanded (3.0f);
                 g.setColour ((sel ? theme::accent : theme::warn).withAlpha (0.25f));
                 g.fillRoundedRectangle (ring, 5.0f);
                 g.setColour (edge);
-                g.drawRoundedRectangle (ring, 5.0f, sel ? 2.5f : 1.8f);
+                g.drawRoundedRectangle (ring, 5.0f, sel ? 2.2f : 1.5f);
             }
         }
     }
@@ -256,7 +255,7 @@ void PagePreview::mouseUp (const juce::MouseEvent& e)
         for (int column = 0; column < (compare ? 2 : 1); ++column)
         {
             for (const auto& note : is.at)   // a ringed note before the bar around it
-                if (onView (note, column).expanded (4.0f).contains (e.position)) { onIssueClicked (static_cast<int> (i)); return; }
+                if (onView (note, column).expanded (3.0f).contains (e.position)) { onIssueClicked (static_cast<int> (i)); return; }
             if (found < 0 && onView (is.box, column).contains (e.position)) found = static_cast<int> (i);
         }
     }
@@ -648,6 +647,7 @@ void MainComponent::showIssue (int issue)
     if (is.page >= 0) currentPage = is.page;
     issueList.selectRow (issue, true, true);
     refresh();
+    issueList.scrollToEnsureRowIsOnscreen (issue);   // the list may have just changed height
     // scroll the bar into view
     const int y = preview.viewY (is.box.y0);
     viewport.setViewPosition (0, juce::jmax (0, y - viewport.getHeight() / 3));
@@ -684,6 +684,15 @@ void MainComponent::paint (juce::Graphics& g)
             g.drawText ("Page " + juce::String (currentPage + 1) + " of " + juce::String (j->pages),
                         juce::Rectangle<int> (nav.getX() - 112, nav.getY(), 104, nav.getHeight()), juce::Justification::centredRight);
         }
+    }
+
+    if (viewport.isVisible() && compareButton.getToggleState())
+    {
+        g.setColour (theme::text);
+        g.setFont (font (14, true));
+        for (int column = 0; column < 2; ++column)
+            g.drawText (column == 0 ? "As printed" : "As read", viewport.getX() + preview.columnLeft (column), viewport.getY() - captionHeight, 160, captionHeight,
+                        juce::Justification::centredLeft);
     }
 
     if (jobs.isEmpty() || dragging)
@@ -777,11 +786,14 @@ void MainComponent::resized()
 
     auto* j = job();
     const int issues = j != nullptr && j->done ? static_cast<int> (j->result.read.issues.size()) : 0;
-    const int issueHeight = issues == 0 ? 0 : juce::jmin (180, 8 + issues * issueList.getRowHeight());
+    const int issueHeight = issues == 0 ? 0 : juce::jmin (180, 8 + issues * issueList.getRowHeight(),
+                                                                // the music keeps most of a small window; two rows always show
+                                                                juce::jmax (8 + 2 * issueList.getRowHeight(), bounds.getHeight() * 3 / 10));
     // the bars that need a look above the page, not along the window's
     // bottom edge, which is often below the screen (decision 0014)
     issueList.setBounds (bounds.removeFromTop (issueHeight).reduced (10, 4));
     issueList.setVisible (issues > 0);
+    if (compareButton.getToggleState()) bounds.removeFromTop (captionHeight);
     viewport.setBounds (bounds.reduced (10, 4));
     const int w = viewport.getWidth() - viewport.getScrollBarThickness();
     preview.setSize (w, preview.preferredHeight (w));

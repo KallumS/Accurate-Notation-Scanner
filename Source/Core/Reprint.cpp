@@ -144,7 +144,8 @@ public:
 
     Reprint draw()
     {
-        for (const auto& part : score.parts) drawPart (part);
+        // The bars are numbered over the first part.
+        for (const auto& part : score.parts) { firstPart = &part == &score.parts.front(); drawPart (part); }
         return std::move (out);
     }
 
@@ -152,6 +153,7 @@ private:
     const Score& score;
     const int page;
     Reprint out;
+    bool firstPart = true;
 
     void symbol (const std::string& name, double x, double y, double space) { if (! name.empty()) out.symbols.push_back ({ name, x, y, space }); }
     void line (double x0, double y0, double x1, double y1, double w, bool dashed = false) { out.lines.push_back ({ x0, y0, x1, y1, w, dashed }); }
@@ -276,7 +278,7 @@ private:
                 line (st.box.x0, st.top(), st.box.x0, partBottom, 0.16 * sp);
                 symbol (clefName (r.clef), x, st.y ((r.clef.sign == ClefSign::Percussion || r.clef.sign == ClefSign::Tab ? 2 : r.clef.line - 1) * 2), sp);
                 x += 3.1 * sp;
-                if (firstStaff) out.words.push_back ({ std::to_string (bar + 1), st.box.x0, st.top() - 2.2 * sp, 1.7 * sp });
+                if (firstStaff && firstPart) out.words.push_back ({ std::to_string (bar + 1), st.box.x0, st.top() - 2.2 * sp, 1.7 * sp });
             }
             if (opens || (m.key && key != oldKey)) x = drawKey (key, opens ? 0 : oldKey, r.clef, st, x);
             if (m.time) drawTime (*m.time, st, x);
