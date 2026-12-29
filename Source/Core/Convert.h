@@ -20,6 +20,10 @@ struct Conversion
     std::string error;         // why nothing came out, in plain words
     int pages = 0;
 
+    // The pages (0-based) whose music is missing, or partly missing, from what
+    // came out: scanned, unreadable or damaged ones. Not pages without music.
+    std::vector<int> pagesMissing() const;
+
     // One or two sentences for a person.
     std::string summary() const;
 };

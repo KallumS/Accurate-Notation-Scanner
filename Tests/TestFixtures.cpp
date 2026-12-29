@@ -192,6 +192,38 @@ TEST ("A scanned PDF is refused, with the reason")
     CHECK (c.summary().find ("scan") != std::string::npos);
 }
 
+// The Bach chorale of ly_bach_bwv187.7 (28 bars on 2 pages, 13 of them on the
+// first; it passes every check) with its second page spoilt three ways
+// (Tests/fixtures/SOURCES.md). What is left adds up, so only the page says
+// that music is missing (0015).
+namespace
+{
+void checkIncomplete (const std::string& file, int pages, int badPage, int bars)
+{
+    const auto c = convertPdf (fixture (file));
+    CHECK (c.verdict == Conversion::WithIssues);
+    CHECK_EQ (c.pages, pages);
+    CHECK_EQ (c.read.barsRead, bars);
+    CHECK (c.pagesMissing() == std::vector<int> { badPage - 1 });
+    CHECK (c.summary().find ("Incomplete: page " + std::to_string (badPage) + " ") == 0);
+    CHECK (reportJson (c).find ("\"pagesMissing\": [" + std::to_string (badPage) + "]") != std::string::npos);
+    bool said = false;
+    for (const auto& i : c.read.issues) said = said || (i.level == Issue::Error && i.page == badPage - 1 && i.measureIndex < 0);
+    CHECK (said);
+}
+} // namespace
+
+TEST ("A page that cannot be opened makes the score incomplete") { checkIncomplete ("damaged_lost_page.pdf", 2, 2, 13); }
+TEST ("A page whose data stops half way makes the score incomplete") { checkIncomplete ("damaged_cut_page.pdf", 2, 2, 21); }
+TEST ("A scanned page among real ones makes the score incomplete") { checkIncomplete ("mixed_scanned_page.pdf", 3, 3, 28); }
+
+TEST ("A whole score is not called incomplete")
+{
+    const auto c = convertPdf (fixture ("ly_bach_bwv187.7.pdf"));
+    CHECK (c.verdict == Conversion::Clean);
+    CHECK (c.pagesMissing().empty());
+}
+
 TEST ("A file that is not a PDF is refused")
 {
     const auto c = convertPdf (fixture ("ms_random002.notes"));

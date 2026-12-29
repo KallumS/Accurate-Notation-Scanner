@@ -2509,6 +2509,12 @@ PageVerdict judgePage (const PageInk& page, const PageLayout& layout)
         v.reason = "This page has staves but its symbols are drawn as shapes rather than set in a music font, so it was not read.";
         return v;
     }
+    if (page.damaged)
+    {
+        v.kind = PageVerdict::Unreadable;
+        v.reason = "The PDF is damaged on this page, so it was not read. Any music on it is missing.";
+        return v;
+    }
     v.kind = PageVerdict::NoMusic;
     v.reason = "No music on this page.";
     return v;
@@ -2542,6 +2548,14 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             if (verdict.kind != PageVerdict::NoMusic)
                 result.issues.push_back ({ Issue::Error, page.number, { 0, 0, page.width, page.height }, -1, -1, verdict.reason });
             continue;
+        }
+
+        // Every bar that is here may add up while others are gone (0015).
+        if (page.damaged)
+        {
+            result.pages.back().partly = true;
+            result.issues.push_back ({ Issue::Error, page.number, { 0, 0, page.width, page.height }, -1, -1,
+                                      "The PDF is damaged on this page and only part of it could be read. Notes or whole bars may be missing." });
         }
 
         // Title and composer: the first page's text above its first staff.

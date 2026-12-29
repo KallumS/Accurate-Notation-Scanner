@@ -15,6 +15,10 @@ set are committed as C++ tests.
 
 ## Consequences
 
+- Since 2026-12-29 a wrong bar counts as marked only when the mark is on that
+  bar of that part (`tools/marks.py`). Before, a mark on a neighbouring bar or
+  another instrument counted too, which made the marks look better than they
+  are. The silent error rate is the first number printed.
 - LilyPond's results include musicxml2ly's own conversion faults; they are
   looked at, not trusted.
 - 2026-11-08: MuseScore - 40 chorales 100%, 21 real pieces 97%, 40 random

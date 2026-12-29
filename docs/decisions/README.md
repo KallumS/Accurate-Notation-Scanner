@@ -19,3 +19,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0012](0012-autocc-curves-in-playback.md) | AutoCC's controller curves in playback and MIDI export | Accepted |
 | [0013](0013-instruments-and-concert-pitch.md) | Instruments from the part names; transposing parts at concert pitch when the page shows them transposed | Accepted |
 | [0014](0014-apples-human-interface-guidelines.md) | The window follows Apple's Human Interface Guidelines, as the family does | Accepted |
+| [0015](0015-a-missing-page-is-said.md) | A score with a page missing is incomplete, and says so | Accepted |

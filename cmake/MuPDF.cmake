@@ -70,4 +70,21 @@ file(MAKE_DIRECTORY ${MUPDF_SRC}/include)
 add_library(mupdf INTERFACE)
 add_dependencies(mupdf mupdf_build)
 target_include_directories(mupdf INTERFACE ${MUPDF_SRC}/include)
-target_link_libraries(mupdf INTERFACE ${MUPDF_OUT}/libmupdf.a ${MUPDF_OUT}/libmupdf-third.a m)
+if(APPLE)
+    # JUCE and MuPDF each carry their own HarfBuzz, of different versions, and
+    # the Mac's linker refuses two. MuPDF and its libraries are joined into
+    # one object that shows only MuPDF's own functions (0003).
+    set(MUPDF_ONE ${CMAKE_BINARY_DIR}/mupdf-one.o)
+    add_custom_command(OUTPUT ${MUPDF_ONE}
+        COMMAND ${CMAKE_CXX_COMPILER} -arch arm64 -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET} -nostdlib -r
+                -Wl,-all_load ${MUPDF_OUT}/libmupdf.a ${MUPDF_OUT}/libmupdf-third.a
+                "-Wl,-exported_symbol,_fz_*" "-Wl,-exported_symbol,_pdf_*" -o ${MUPDF_ONE}
+        DEPENDS mupdf_build ${MUPDF_OUT}/libmupdf.a ${MUPDF_OUT}/libmupdf-third.a
+        COMMENT "Joining MuPDF and its libraries into one object"
+        VERBATIM)
+    add_custom_target(mupdf_one DEPENDS ${MUPDF_ONE})
+    add_dependencies(mupdf mupdf_one)
+    target_link_libraries(mupdf INTERFACE ${MUPDF_ONE})
+else()
+    target_link_libraries(mupdf INTERFACE ${MUPDF_OUT}/libmupdf.a ${MUPDF_OUT}/libmupdf-third.a m)
+endif()

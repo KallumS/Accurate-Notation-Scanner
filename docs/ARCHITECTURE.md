@@ -51,7 +51,8 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   per part), `toMidiFile()` writes them; the app's player plays the same
   performance (0008, 0010).
 - **Convert** is the one call the app and the command line use; it also
-  writes the report JSON.
+  says which pages are missing (`pagesMissing()`, 0015) and writes the
+  report JSON.
 
 ## The app (`Source/App`, JUCE 8)
 
@@ -69,4 +70,6 @@ focus ring and click rule; `SystemSettings` reads Increase Contrast (0014).
 - `tools/corpus.py` - engraves the music21 corpus and random scores
   (`tools/randomscore.py`) with MuseScore 3 and LilyPond, reads them back,
   compares (`tools/compare.py`). `tools/flagcheck.py` lists wrong bars that
-  were not marked.
+  were not marked; `tools/marks.py` decides what counts as marked
+  (`Tests/test_marks.py`).
+- `Tests/cli.sh` - the command-line converter's files and exit statuses.

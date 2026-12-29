@@ -12,8 +12,9 @@
   the MIDI is the truth: every note's pitch, onset and length.
 
 Results go to OUT/results.jsonl (one line per piece) and a summary is
-printed: notes matched, bars identical, and - the number that matters
-most (decision 0002) - bars that were wrong but not marked.
+printed (tools/marks.py): first the number that matters most (decision
+0002), bars that were wrong with no mark on them; then recall, precision and
+the rest.
 """
 import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -135,15 +136,10 @@ def check_musicxml(args):
         res = json.loads(c.stdout)
     except Exception:
         return {"name": name, "status": "compare-failed", "why": c.stderr.strip()[-200:]}
-    marked = {i["bar"] for i in rep.get("issues", []) if i["level"] != "info"}
-    wrong = set()
-    for p in res["problems"]:
-        if p.startswith("part") and " bar " in p:
-            wrong.add(int(p.split(" bar ")[1].split(":")[0]))
-    unmarked = sorted(b for b in wrong if not ({b - 1, b, b + 1} & marked))
+    from marks import coverage
     return {"name": name, "status": "read", "verdict": rep.get("verdict"), "matched": res["matched"], "total": res["total"],
-            "extra": res["extra"], "bars": res["bars"], "bars_same": res["bars_same"], "wrong_bars": len(wrong),
-            "unmarked": unmarked, "marked_bars": len(marked), "problems": res["problems"][:6]}
+            "extra": res["extra"], "bars": res["bars"], "bars_same": res["bars_same"], "exact": res["exact"],
+            "coverage": coverage(res, rep), "problems": res["problems"][:6]}
 
 
 # ---------------------------------------------------------------- LilyPond + MIDI
@@ -394,7 +390,7 @@ def summarise(results, mode):
     t = sum(r["total"] for r in read)
     m = sum(r["matched"] for r in read)
     clean = [r for r in read if r["verdict"] == "clean"]
-    clean_exact = [r for r in clean if r["matched"] == r["total"] and (r["extra"] == 0 or mode == "lilypond")]
+    clean_exact = [r for r in clean if r["matched"] == r["total"]]
     print(f"pieces: {len(results)}  read: {len(read)}  refused: {len(rejected)}  failed to compare: {len(failed)}")
     print(f"notes matched exactly: {m}/{t} ({100.0 * m / max(1, t):.2f}%)")
     if mode == "lilypond":
@@ -403,12 +399,10 @@ def summarise(results, mode):
         print(f"notes with the right pitch, in sequence (the MIDI plays staccato short, so lengths differ): {po}/{t} ({100.0 * po / max(1, t):.2f}%)")
         print(f"notes at exactly the right time from the start: {ex}/{t} ({100.0 * ex / max(1, t):.2f}%)")
     else:
-        b = sum(r["bars"] for r in read)
-        bs = sum(r["bars_same"] for r in read)
-        wb = sum(r["wrong_bars"] for r in read)
-        um = sum(len(r["unmarked"]) for r in read)
-        print(f"bars identical: {bs}/{b} ({100.0 * bs / max(1, b):.2f}%)   wrong bars: {wb}, of which NOT marked: {um}")
-    print(f"pieces reported 'every bar checked out': {len(clean)}, of which exactly right: {len(clean_exact)}")
+        from marks import report_lines
+        print("\n".join(report_lines(read)))
+    if mode == "lilypond":
+        print(f"pieces that passed every check: {len(clean)}, of which every note was matched: {len(clean_exact)}")
     return {"pieces": len(results), "read": len(read), "refused": len(rejected), "failed": len(failed), "notes": t, "matched": m}
 
 

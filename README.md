@@ -1,6 +1,7 @@
 # Accurate Notation Scanner
 
-A Mac app that turns PDF scores into MusicXML - exactly, or not at all.
+A Mac app that turns PDF scores into MusicXML by reading the notation in the
+PDF itself, and marks the bars its checks find doubtful.
 
 Drop a PDF on its window. If the score was made on a computer (exported from
 Sibelius, Dorico, MuseScore, Finale, LilyPond or any notation program), every
@@ -13,7 +14,7 @@ guessing, and the guessing is why music scanners are so often wrong.
 
 ![The window: a quartet read, the bars that need a look marked](docs/window.png)
 
-## Why it can be exact
+## Why it does not guess at shapes
 
 Other scanners treat every PDF as a photograph and try to recognise shapes
 in the pixels. But a PDF made by a notation program is not a picture. Every
@@ -36,6 +37,21 @@ So this app reads what the PDF says is there:
   every tie must land on the same pitch. Anything that does not check out is
   marked on the page and listed - never quietly "fixed".
 
+The checks catch bars that make no musical sense. They cannot catch a mistake
+that does: **"passed every check" is not a promise that every note is right.**
+Of 145 songs that passed every check, 94 matched the original exactly; the
+other 51 had 2.5% of their notes wrong, mostly ties. Proof-read anything that
+matters.
+
+Each score ends as one of these:
+
+| | |
+| --- | --- |
+| **Passed every check** | nothing doubtful was found |
+| **Bars need a look** | the doubtful bars are marked |
+| **Incomplete** | a page was scanned, damaged or unreadable, so music is missing; it says which page |
+| **Not converted** | nothing could be read; it says why |
+
 ## How accurate
 
 Tested on large collections of real music: each piece engraved into a PDF
@@ -52,8 +68,13 @@ and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 | music21 corpus: 410 Bach chorales, Palestrina, Monteverdi, Trecento, folk tunes, more | 927 | 547,000 | 98.5% |
 | **All** | **2,506** | **3.79 million** | **94.0%** |
 
-Most of what is wrong is marked on the page for you to check (79% of wrong
-bars in the songs, 43-81% elsewhere). What is not marked is mostly ties: the
+These PDFs all came from MuseScore 3; Dorico, Sibelius, Finale and MuseScore 4
+have not been measured yet. "Exactly right" is how much of the printed music
+was read; notes added by mistake are not counted in it.
+
+Of the wrong bars, 79% in the songs and 43-81% elsewhere had a mark on them or
+on a bar beside them. That is the most the marks catch: a stricter count, the
+same bar of the same part, has not been run yet (docs/ACCURACY.md). What is not marked is mostly ties: the
 notes and rhythms are right, but a slur between two equal notes was read as
 a tie or the other way round - they are drawn the same way. Dense piano
 writing that passes between the two staves is the other weak spot.
@@ -106,11 +127,13 @@ It needs [Homebrew](https://brew.sh); it installs everything else itself.
 | --- | --- |
 | Convert | drop PDFs (or a folder of them) on the window, or **Open…** |
 | See what needs a look | choose a file; bars to check are outlined in red, and listed under the page - click one to go to it |
-| Save | **Save MusicXML…** for the chosen file; **Save All** puts each next to its PDF |
+| Save | **Save MusicXML…** for the chosen file; **Save All** puts each next to its PDF, and asks before touching a file already there |
 | Open in Noterator | **Open in Noterator** (shown when Noterator is in Applications) |
 
 There is also a command-line converter, `notation-scan score.pdf`, which
-writes `score.musicxml` and lists anything to check.
+writes `score.musicxml` and lists anything to check. It ends with status 0
+(passed every check), 1 (something to look at, or incomplete), 2 (not
+converted) or 3 (a file could not be written).
 
 ## For developers
 

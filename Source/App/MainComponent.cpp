@@ -15,8 +15,12 @@ juce::String verdictText (const Job& j)
     if (! j.done) return "Reading" + juce::String::fromUTF8 ("\xe2\x80\xa6");
     switch (j.result.verdict)
     {
-        case Conversion::Clean: return "Every bar checked out";
+        case Conversion::Clean: return "Passed every check";
         case Conversion::WithIssues:
+            if (const auto missing = j.result.pagesMissing(); ! missing.empty())   // short: the list is narrow
+                return missing.size() == 1 ? "Incomplete: page " + juce::String (missing.front() + 1)
+                                           : "Incomplete: " + juce::String (missing.size()) + " pages";
+            if (j.result.read.barsWithIssues == 0) return "Some things need a look";
             return j.result.read.barsWithIssues == 1 ? juce::String ("1 bar needs a look")
                                                      : juce::String (j.result.read.barsWithIssues) + " bars need a look";
         case Conversion::Rejected: break;
@@ -814,34 +818,77 @@ void MainComponent::saveCurrent()
                           });
 }
 
+// Every converted score once: of a PDF opened twice, the later reading.
+std::vector<Job*> MainComponent::jobsToSave() const
+{
+    std::vector<Job*> out;
+    for (auto* j : jobs)
+    {
+        if (! j->done || j->result.musicXml.empty()) continue;
+        const auto same = std::find_if (out.begin(), out.end(), [j] (const Job* o) { return o->pdf == j->pdf; });
+        if (same != out.end()) *same = j;
+        else out.push_back (j);
+    }
+    return out;
+}
+
 void MainComponent::saveAll()
 {
-    int count = 0;
-    for (auto* j : jobs)
-        if (j->done && ! j->result.musicXml.empty()) ++count;
+    const auto toSave = jobsToSave();
+    const auto count = static_cast<int> (toSave.size());
+    juce::StringArray there;   // files already where these would go
+    for (auto* j : toSave)
+    {
+        const auto f = j->pdf.withFileExtension ("musicxml");
+        if (f.exists()) there.add (f.getFileName());
+    }
     if (count == 0) return;
-    auto options = juce::MessageBoxOptions()
-                       .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                       .withTitle ("Save " + juce::String (count) + (count == 1 ? " MusicXML file" : " MusicXML files") + " next to the PDFs?")
-                       .withMessage ("Each is saved in its PDF's folder, with the same name. A file already there with that name is replaced.")
-                       .withButton ("Save")
-                       .withButton ("Cancel");
-    juce::AlertWindow::showAsync (options, [this] (int result) {
-        if (result != 1) return;
-        int failed = 0;
-        for (auto* j : jobs)
-        {
-            if (! j->done || j->result.musicXml.empty()) continue;
-            const auto f = j->pdf.withFileExtension ("musicxml");
-            if (f.replaceWithText (juce::String::fromUTF8 (j->result.musicXml.c_str()), false, false, "\n")) j->saved = f;
-            else ++failed;
-        }
-        if (failed > 0)
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                    juce::String (failed) + ui (failed == 1 ? " file couldn\xe2\x80\x99t be saved." : " files couldn\xe2\x80\x99t be saved."),
-                                                    "Check that their folders can be written to, or save them one at a time.");
-        refresh();
-    });
+
+    auto message = juce::String::fromUTF8 ("Each is saved in its PDF\xe2\x80\x99s folder, with the same name.");
+    if (! there.isEmpty())
+    {
+        const int shown = juce::jmin (6, there.size());
+        message << "\n\n" << (there.size() == 1 ? juce::String ("1 file is") : juce::String (there.size()) + " files are") << " already there:\n"
+                << there.joinIntoString ("\n", 0, shown);
+        if (there.size() > shown) message << "\nand " << juce::String (there.size() - shown) << " more";
+        message << ui ("\n\nKeep Both saves the new one under another name. Replace loses any changes made to the file that is there.");
+    }
+
+    // four answers: more than JUCE's ready-made boxes hold
+    auto* box = new juce::AlertWindow ("Save " + juce::String (count) + (count == 1 ? " MusicXML file" : " MusicXML files") + " next to the PDFs?",
+                                       message, juce::MessageBoxIconType::QuestionIcon, this);
+    if (there.isEmpty())
+        box->addButton ("Save", static_cast<int> (IfThere::Skip), juce::KeyPress (juce::KeyPress::returnKey));
+    else
+    {
+        box->addButton ("Keep Both", static_cast<int> (IfThere::KeepBoth), juce::KeyPress (juce::KeyPress::returnKey));
+        box->addButton ("Skip", static_cast<int> (IfThere::Skip));
+        box->addButton ("Replace", static_cast<int> (IfThere::Replace));
+    }
+    box->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<MainComponent> safe (this);
+    box->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int answer) {
+        if (answer != 0 && safe != nullptr) safe->saveAllAs (static_cast<IfThere> (answer));
+    }), true);
+}
+
+void MainComponent::saveAllAs (IfThere ifThere)
+{
+    int failed = 0;
+    for (auto* j : jobsToSave())
+    {
+        auto f = j->pdf.withFileExtension ("musicxml");
+        // looked at again now: a file can have appeared since the question
+        if (f.exists() && ifThere == IfThere::Skip) continue;
+        if (f.exists() && ifThere == IfThere::KeepBoth) f = f.getNonexistentSibling();
+        if (f.replaceWithText (juce::String::fromUTF8 (j->result.musicXml.c_str()), false, false, "\n")) j->saved = f;
+        else ++failed;
+    }
+    if (failed > 0)
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                juce::String (failed) + ui (failed == 1 ? " file couldn\xe2\x80\x99t be saved." : " files couldn\xe2\x80\x99t be saved."),
+                                                "Check that their folders can be written to, or save them one at a time.");
+    refresh();
 }
 
 juce::File MainComponent::noteratorApp() const

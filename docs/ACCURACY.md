@@ -16,6 +16,10 @@ That MusicXML is the truth. The app reads only the PDF; then
 A note counts as right only if all of those match. Voices and beaming are
 not compared (they are layout choices, not music).
 
+**These figures are recall**: how much of what was printed was read. Notes the
+reader added that were not printed do not lower the percentage (they do make
+their bar count as wrong).
+
 `tools/bigcorpus.py` runs a whole collection; `tools/flagcheck.py` counts the
 bars that were wrong **and not marked** - the errors a user would not be
 told about, which matter most (decision 0002).
@@ -41,6 +45,14 @@ or better, 116 are exact.
 
 ### What it marks, and what it does not
 
+**Read these as the best case.** They were counted generously: a wrong bar
+passed as marked if there was a mark on it, on the bar before or after, or on
+the same bars of any other instrument. So "marked" is too high and "not
+marked" too low, by an amount not known until the collections are run again.
+Since 2026-12-29 the scripts count only a mark on the same bar of the same
+part (`tools/marks.py`), and report the silent error rate first, then false
+warnings, recall, precision and F1.
+
 | Collection | Bars wrong | of which marked for you to check | not marked |
 | --- | ---: | ---: | ---: |
 | Lieder | 22,849 | 79% | 4,820 (2.0% of all bars) |
@@ -59,7 +71,7 @@ The unmarked errors, sampled (1,046 bars from 200 songs):
 | Wrong pitch | 7% | Almost all a knock-on of a tie: a tie carries an accidental over the barline. Since 2026-11-09 such bars are marked whenever the tie is the only reason for the accidental. |
 | Other | 18% | Rests, onsets of a second voice starting mid-bar, lengths. |
 
-### Files reported "every bar checked out"
+### Files that passed every check
 
 In the music21 corpus, 773 pieces were reported clean and 742 of them (96%)
 matched exactly.
@@ -109,7 +121,7 @@ and start. It is a looser truth than MuseScore's MusicXML:
 | Pieces 99% or better | 581 |
 | Pieces under 3,000 notes (1,394) | 86.0% |
 | Pieces of 3,000 notes or more (79: symphonies, concertos, opera) | 57.2% |
-| Pieces reported "every bar checked out" (392) | 96.3% |
+| Pieces that passed every check (392) | 96.3% |
 
 | Composer | Pieces | Notes | Right pitch, in sequence |
 | --- | ---: | ---: | ---: |

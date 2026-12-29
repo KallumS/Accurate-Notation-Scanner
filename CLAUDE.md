@@ -36,6 +36,7 @@ build-core/notation-scan x.pdf --midi x.mid
 # the accuracy check: engrave known music, read it back, compare (needs mscore3, lilypond, musicxml2ly, pip music21)
 python3 tools/corpus.py --sets bach,real,random --count 40
 python3 tools/flagcheck.py corpus-out musescore    # wrong bars that were NOT marked
+python3 Tests/test_marks.py                        # the counting itself
 # why a file reads wrong
 ANS_DEBUG_ITEMS=1 build-core/notation-scan x.pdf --stdout -q    # every chord and rest per bar
 ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve and what it joined
@@ -90,6 +91,10 @@ ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve an
   leave the keys with the window (`theme::clicksKeepFocus`); "on" carries
   the ink bar as well as the yellow. Check with screenshots at
   `--interface-size 100` and `200`.
+- **A page that is missing is said** (0015): scanned, damaged or unreadable
+  pages make the score Incomplete, never clean.
+- **"Marked" means that bar of that part** (`tools/marks.py`), when counting
+  silent errors.
 - The audio thread does not allocate or lock (`Player.cpp`): the sequence
   is swapped in whole.
 
@@ -115,6 +120,8 @@ ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve an
   as Noterator feeds them (each written note its own key; Dynamic 0).
 - Instruments from part names, transposition from key signatures (0013):
   96/96 parts right on `tools/transposingscore.py` engravings.
+- An outside review (2026-12-29, docs/sessions): the figures for marked bars in
+  docs/ACCURACY.md are the old generous count; rerun the collections.
 - The Mac CI job is cancelled by GitHub before it starts (account's Mac
   runners); the Linux jobs, including MuPDF built from source, pass. The
   user builds with `build-mac.command` until that is fixed.

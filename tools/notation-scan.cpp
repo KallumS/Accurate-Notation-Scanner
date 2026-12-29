@@ -10,8 +10,9 @@
 //                                            line per bar: number, then
 //                                            onset:name in quarter notes
 //
-// Exit status: 0 every bar checked out, 1 converted with things to look at,
-// 2 not converted (a scan, no music, or not a PDF).
+// Exit status: 0 every bar passed the checks, 1 converted with things to look
+// at, 2 not converted (a scan, no music, or not a PDF), 3 a file could not be
+// written.
 
 #include "Convert.h"
 #include "Harmony.h"
@@ -21,6 +22,20 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+
+namespace
+{
+// False, having said so, when the file did not reach the disk whole.
+bool writeFile (const std::string& path, const std::string& bytes)
+{
+    std::ofstream out (path, std::ios::binary);
+    out.write (bytes.data(), static_cast<std::streamsize> (bytes.size()));
+    out.close();
+    if (out) return true;
+    std::fprintf (stderr, "%s could not be written. Check that its folder exists and can be written to.\n", path.c_str());
+    return false;
+}
+} // namespace
 
 int main (int argc, char** argv)
 {
@@ -50,20 +65,23 @@ int main (int argc, char** argv)
     if (output.empty() && ! toStdout)
     {
         output = input;
+        const auto slash = output.find_last_of ('/');
         const auto dot = output.find_last_of ('.');
-        if (dot != std::string::npos && output.find_last_of ('/') < dot) output.erase (dot);
+        const auto name = slash == std::string::npos ? 0 : slash + 1;
+        if (dot != std::string::npos && dot > name) output.erase (dot);
         output += ".musicxml";
     }
 
     const auto c = ans::convertPdf (input);
-    if (! report.empty()) std::ofstream (report) << ans::reportJson (c);
+    bool written = true;
+    if (! report.empty()) written = writeFile (report, ans::reportJson (c)) && written;
 
     if (c.verdict == ans::Conversion::Rejected)
     {
         std::fprintf (stderr, "%s\n", c.summary().c_str());
-        return 2;
+        return written ? 2 : 3;
     }
-    if (! midi.empty()) std::ofstream (midi, std::ios::binary) << ans::toMidiFile (c.read.score, ans::perform (c.read.score));
+    if (! midi.empty()) written = writeFile (midi, ans::toMidiFile (c.read.score, ans::perform (c.read.score))) && written;
     if (! chords.empty())
     {
         std::string text;
@@ -81,18 +99,24 @@ int main (int argc, char** argv)
         }
         if (bar >= 0) text += "\n";
         if (chords == "-") std::fwrite (text.data(), 1, text.size(), stdout);
-        else std::ofstream (chords) << text;
+        else written = writeFile (chords, text) && written;
     }
     if (toStdout) std::fwrite (c.musicXml.data(), 1, c.musicXml.size(), stdout);
-    else std::ofstream (output, std::ios::binary) << c.musicXml;
+    else written = writeFile (output, c.musicXml) && written;
 
     if (! quiet)
     {
         std::fprintf (stderr, "%s\n", c.summary().c_str());
         for (const auto& i : c.read.issues)
-            std::fprintf (stderr, "  %s: page %d, bar %d, part %d: %s\n",
+        {
+            std::string where = "page " + std::to_string (i.page + 1);
+            if (i.measureIndex >= 0) where += ", bar " + std::to_string (i.measureIndex + 1);
+            if (i.part >= 0) where += ", part " + std::to_string (i.part + 1);
+            std::fprintf (stderr, "  %s: %s: %s\n",
                           i.level == ans::Issue::Error ? "problem" : i.level == ans::Issue::Warning ? "check" : "note",
-                          i.page + 1, i.measureIndex + 1, i.part + 1, i.message.c_str());
+                          where.c_str(), i.message.c_str());
+        }
     }
+    if (! written) return 3;
     return c.verdict == ans::Conversion::Clean ? 0 : 1;
 }

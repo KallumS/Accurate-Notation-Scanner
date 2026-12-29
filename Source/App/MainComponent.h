@@ -126,6 +126,9 @@ private:
     void showIssue (int issue);
     void saveCurrent();
     void saveAll();
+    enum class IfThere { Skip = 1, Replace, KeepBoth };   // a file already has the name
+    void saveAllAs (IfThere);
+    std::vector<Job*> jobsToSave() const;
     void openInNoterator();
     void togglePlay();
     void exportMidi();

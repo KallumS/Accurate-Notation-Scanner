@@ -120,6 +120,8 @@ struct PageInk
     std::vector<Picture> pictures;
     std::vector<std::string> unknownMusicFonts; // music-looking fonts we cannot name
     int unnamedMusicGlyphs = 0;
+    bool damaged = false;          // the PDF's data for this page is broken: some or all
+                                   // of what was printed is not here (0015)
 };
 
 } // namespace ans

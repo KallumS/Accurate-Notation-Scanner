@@ -89,19 +89,36 @@ Conversion convertPdf (const std::string& path)
     return c;
 }
 
+std::vector<int> Conversion::pagesMissing() const
+{
+    std::vector<int> out;
+    for (size_t i = 0; i < read.pages.size(); ++i)
+    {
+        const auto& p = read.pages[i];
+        if (p.kind == PageVerdict::Scanned || p.kind == PageVerdict::Unreadable || p.partly) out.push_back (static_cast<int> (i));
+    }
+    return out;
+}
+
 std::string Conversion::summary() const
 {
     if (verdict == Rejected) return error;
     const auto& s = read.score;
-    int scanned = 0;
-    for (const auto& p : read.pages) if (p.kind == PageVerdict::Scanned) ++scanned;
-    std::string out = "Read " + plural (read.barsRead, "bar", "bars") + " in " + plural (static_cast<int> (s.parts.size()), "part", "parts") + ".";
-    if (verdict == Clean) out += " Every bar checked out.";
+    const auto missing = pagesMissing();
+    std::string out;
+    if (! missing.empty())
+    {
+        out = missing.size() == 1 ? "Incomplete: page " : "Incomplete: pages ";
+        for (size_t i = 0; i < missing.size(); ++i)
+            out += (i == 0 ? "" : i + 1 == missing.size() ? " and " : ", ") + std::to_string (missing[i] + 1);
+        out += " could not be fully read. ";
+    }
+    out += "Read " + plural (read.barsRead, "bar", "bars") + " in " + plural (static_cast<int> (s.parts.size()), "part", "parts") + ".";
+    if (verdict == Clean) out += " Every bar passed the checks.";
     else if (read.barsWithIssues > 0)
         out += " " + plural (read.barsWithIssues, "bar needs", "bars need") + " a look \u2014 " + (read.barsWithIssues == 1 ? "it is" : "they are") + " marked.";
-    else
+    else if (missing.empty())
         out += " Some things need a look - see the list.";
-    if (scanned > 0) out += " " + plural (scanned, "scanned page was", "scanned pages were") + " skipped.";
     return out;
 }
 
@@ -111,12 +128,19 @@ std::string reportJson (const Conversion& c)
     j += "  \"verdict\": " + jsonString (c.verdict == Conversion::Clean ? "clean" : c.verdict == Conversion::WithIssues ? "with-issues" : "rejected") + ",\n";
     j += "  \"summary\": " + jsonString (c.summary()) + ",\n";
     j += "  \"pages\": " + std::to_string (c.pages) + ",\n";
+    j += "  \"pagesMissing\": [";
+    const auto missing = c.pagesMissing();
+    for (size_t i = 0; i < missing.size(); ++i) j += (i ? ", " : "") + std::to_string (missing[i] + 1);
+    j += "],\n";
     j += "  \"bars\": " + std::to_string (c.read.barsRead) + ",\n";
     j += "  \"barsWithIssues\": " + std::to_string (c.read.barsWithIssues) + ",\n";
     j += "  \"title\": " + jsonString (c.read.score.title) + ",\n";
     j += "  \"parts\": [";
     for (size_t p = 0; p < c.read.score.parts.size(); ++p)
         j += (p ? ", " : "") + jsonString (c.read.score.parts[p].name);
+    j += "],\n  \"staves\": [";
+    for (size_t p = 0; p < c.read.score.parts.size(); ++p)
+        j += (p ? ", " : "") + std::to_string (c.read.score.parts[p].staves);
     j += "],\n  \"issues\": [\n";
     for (size_t i = 0; i < c.read.issues.size(); ++i)
     {
