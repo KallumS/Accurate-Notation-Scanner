@@ -73,6 +73,7 @@ struct KeyView
     std::string names[12];
     bool usesFlats = false;
     bool tonic[12] = {};
+    int home = 0;   // the key's root; C with no key
 };
 
 KeyView viewOf (const Scale& s)
@@ -88,6 +89,7 @@ KeyView viewOf (const Scale& s)
     }
     k.set = true;
     const int rootPc = mod12 (LETTER_PCS[s.rootLetter] + s.rootAccidental);
+    k.home = rootPc;
     int sharps = 0, flats = 0;
     std::string spelled[12];
     bool named[12] = {};
@@ -107,8 +109,14 @@ KeyView viewOf (const Scale& s)
     k.usesFlats = flats > sharps;
     for (int pc = 0; pc < 12; ++pc)
         k.names[pc] = named[pc] ? spelled[pc] : (k.usesFlats ? FLAT_NAMES[pc] : SHARP_NAMES[pc]);
-    for (size_t degree : { size_t (0), size_t (2), size_t (4) })
-        if (degree < s.intervals.size()) k.tonic[mod12 (rootPc + s.intervals[degree])] = true;
+    // The 1st, 3rd and 5th by letter: a five-note scale's third note is not its third.
+    // Where two share a letter (the blues scales), the later is the degree.
+    for (size_t d = 0; d < s.intervals.size() && d < s.letters.size(); ++d)
+    {
+        const int step = s.letters[d];
+        const bool last = d + 1 == s.letters.size() || s.letters[d + 1] != step;
+        if ((step == 0 || step == 2 || step == 4) && last) k.tonic[mod12 (rootPc + s.intervals[d])] = true;
+    }
     return k;
 }
 
@@ -431,8 +439,10 @@ std::string read (const std::vector<int>& midiNotes, const Scale& keyScale, int*
     if (count > 7) return spellOut();
 
     struct Best { int root = -1; std::string name; int cost = 0, rank = 0, fit = 0; bool slash = false; } best;
-    for (int root = 0; root < 12; ++root)
+    // Up from the key's root, not from C: a draw goes the same way in every key.
+    for (int step = 0; step < 12; ++step)
     {
+        const int root = (key.home + step) % 12;
         if (! classes[root]) continue;
         bool has[12] = {};
         for (int pc = 0; pc < 12; ++pc)
