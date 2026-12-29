@@ -1025,7 +1025,8 @@ TieShape tieShape (double tilt, double offL, double offR, double fitL, double fi
     TieShape t;
     const bool inGap = offL > 0.05 && offL < 0.75 && offR > 0.05 && offR < 0.75 && fitL < 1.3 && fitR < 1.3;
     t.tie = (std::abs (tilt) <= 0.06 && tieEnd (offL, fitL) && tieEnd (offR, fitR)) || (inGap && std::abs (tilt) < 0.8);
-    t.slur = ! t.tie && std::abs (tilt) > 0.25;
+    auto middle = [] (double off, double fit) { return off > -0.8 && off <= -0.54 && fit > 0.86 && fit < 1.05; };
+    t.slur = ! t.tie && (std::abs (tilt) > 0.25 || (middle (offL, fitL) && middle (offR, fitR)));
     return t;
 }
 
@@ -2192,6 +2193,28 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             }
             if (group.empty()) continue;
             std::sort (group.begin(), group.end(), [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });
+            // Without a bracket the number stands over the middle of its notes,
+            // which may be only some of the beam: "eighth, three sixteenths".
+            if (! bracket && ! group.empty())
+            {
+                double best = 0.8 * sp;
+                size_t from = 0, to = 0;
+                for (size_t i = 0; i < group.size(); ++i)
+                {
+                    Fraction sum;
+                    for (size_t j = i; j < group.size(); ++j)
+                    {
+                        const auto& it = items[static_cast<size_t> (group[j])];
+                        if (it.tuplet.active()) break;
+                        sum += itemDuration (it);
+                        const Fraction unit = sum / Fraction (m.actual);      // a plain note value, 1/2^k
+                        if (j == i || unit.n != 1 || (unit.d & (unit.d - 1)) != 0) continue;
+                        const double off = std::abs ((items[static_cast<size_t> (group[i])].x + it.x1) * 0.5 - m.cx);
+                        if (off < best) { best = off; from = i; to = j + 1; }
+                    }
+                }
+                if (to > from) group = std::vector<int> (group.begin() + static_cast<long> (from), group.begin() + static_cast<long> (to));
+            }
             int normal = m.normal;
             if (normal == 0)
             {
