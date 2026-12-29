@@ -48,7 +48,9 @@ std::vector<Line> horizontalLines (const PageInk& page)
     for (size_t i = 0; i < page.segments.size(); ++i)
     {
         const auto& s = page.segments[i];
-        if (! s.horizontal (0.005) || s.thickness > 3.0 || s.length() < 2.0) continue;
+        // A dashed line is never a staff line: a long "cresc. - - -" or 8va is
+        // the staff's own length and would make a staff of five of them.
+        if (s.dashed || ! s.horizontal (0.005) || s.thickness > 3.0 || s.length() < 2.0) continue;
         raw.push_back ({ (s.a.y + s.b.y) * 0.5, s.minX(), s.maxX(), { static_cast<int> (i) }, s.thickness });
     }
     std::sort (raw.begin(), raw.end(), [] (const Line& a, const Line& b) {
@@ -119,6 +121,20 @@ std::vector<Staff> findStaves (const PageInk& page, std::vector<int>& lineSegmen
                 }
             }
             if (! ok) continue;
+
+            // The ledger lines of a run of very high or low notes, side by
+            // side: short pieces with gaps between, where a staff's lines run on.
+            auto isLedgers = [&] (const Line& l) {
+                double longest = 0, covered = 0;
+                for (int seg : l.parts)
+                {
+                    const double length = page.segments[static_cast<size_t> (seg)].length();
+                    longest = std::max (longest, length);
+                    covered += length;
+                }
+                return longest < 4.0 * gap && covered < 0.95 * (l.x1 - l.x0);
+            };
+            if (std::any_of (std::begin (found), std::end (found), [&] (size_t n) { return isLedgers (lines[n]); })) continue;
 
             Staff s;
             s.page = page.number;
