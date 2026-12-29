@@ -10,5 +10,6 @@ what the engraver was given, bar by bar (`tools/expected.py truth.musicxml`).
 | `ly_bach_*`, `ly_monteverdi_*` | LilyPond | music21's corpus, through musicxml2ly | music21 corpus terms |
 | `ly_carcassi_op60no24` | LilyPond | Mutopia Project: Carcassi, Op. 60 No. 24 (no `.notes`: its truth is MIDI; used for endings) | CC BY-SA 3.0, credited on the page |
 | `ms_orchestra_transposed`, `ms_orchestra_concert` | MuseScore 3 | made here (`tools/transposingscore.py`): the same orchestra written transposed and at concert pitch | made here |
+| `ms_piano_things`, `ms_quartet_things` | MuseScore 3.6.2 | made here (`tools/thingsscore.py`) | made here |
 | `scanned.pdf` | - | a picture of a page, to be refused | made here |
 | `damaged_lost_page`, `damaged_cut_page`, `mixed_scanned_page` | LilyPond, then spoilt | `ly_bach_bwv187.7` with its second page's object removed; with that page's drawing cut off at 60% of its data; with a picture added as a third page | as `ly_bach_*` |

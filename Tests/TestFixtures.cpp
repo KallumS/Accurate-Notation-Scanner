@@ -107,6 +107,8 @@ TEST ("MuseScore: Lift Every Voice") { checkFixture ("ms_johnson_j_r_lift_every_
 TEST ("MuseScore: Bach chorale with horn, BWV 1.6") { checkFixture ("ms_bach_bwv1.6"); }
 TEST ("MuseScore: random score 2") { checkFixture ("ms_random002"); }
 TEST ("MuseScore: random score 5") { checkFixture ("ms_random005"); }
+TEST ("MuseScore: octave lines, crossing voices, a beam over two staves, ties and slurs") { checkFixture ("ms_piano_things"); }
+TEST ("MuseScore: long dashed lines, ledger lines, bar numbers 8 and 15, tremolo strokes") { checkFixture ("ms_quartet_things"); }
 TEST ("MuseScore: Kinkel, Op. 10 No. 3 (first and second endings)") { checkFixture ("ms_kinkel_op10no3"); }
 TEST ("MuseScore: an orchestra, transposing parts written transposed") { checkFixture ("ms_orchestra_transposed"); }
 TEST ("MuseScore: the same orchestra written at concert pitch") { checkFixture ("ms_orchestra_concert"); }
