@@ -15,11 +15,18 @@ juce_add_gui_app(AccurateNotationScanner
     DOCUMENT_EXTENSIONS   pdf
     ICON_BIG              ${CMAKE_CURRENT_SOURCE_DIR}/Resources/Icon.png)
 
+# The music font the reading is drawn in beside the page (0018): Bravura, SIL
+# Open Font License (Resources/Fonts/Bravura-OFL.txt).
+juce_add_binary_data(ScannerAssets SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/../Resources/Fonts/Bravura.otf)
+set_target_properties(ScannerAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 target_include_directories(AccurateNotationScanner PRIVATE Source/App)
 target_sources(AccurateNotationScanner PRIVATE
     Source/App/Main.cpp
     Source/App/MainComponent.cpp
     Source/App/Player.cpp
+    Source/App/ReadingPainter.cpp
     Source/App/Theme.cpp
     Source/App/SystemSettings.cpp)
 
@@ -38,6 +45,7 @@ target_compile_definitions(AccurateNotationScanner PRIVATE
 target_link_libraries(AccurateNotationScanner
     PRIVATE
         ScannerCore
+        ScannerAssets
         juce::juce_gui_extra
         juce::juce_audio_utils
         juce::juce_audio_processors

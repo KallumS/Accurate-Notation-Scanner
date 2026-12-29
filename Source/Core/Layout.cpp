@@ -323,7 +323,14 @@ std::vector<BarColumn> columnsFor (const PageInk& page, const std::vector<Staff>
         std::vector<Col> here;
         for (const auto& st : list)
         {
-            if (! here.empty() && st.x - here.back().x1 <= 1.2 * sp)
+            if (! here.empty() && st.x - here.back().x1 <= 0.15 * sp)
+            {
+                // One line seen twice: whole and in its pieces, or drawn twice over.
+                auto& same = here.back().strokes.back();
+                same.thickness = std::max (same.thickness, st.thickness);
+                same.dashed = same.dashed || st.dashed;
+            }
+            else if (! here.empty() && st.x - here.back().x1 <= 1.2 * sp)
             {
                 here.back().x1 = st.x;
                 here.back().strokes.push_back (st);

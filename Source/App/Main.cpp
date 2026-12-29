@@ -3,7 +3,7 @@
     and PDFs handed over by the Finder (dropped on the Dock icon, or "Open
     With") or on the command line.
 
-    --screenshot out.png [--select N] [--play seconds] [--chords] [--interface-size 200] file.pdf... opens the
+    --screenshot out.png [--select N] [--play seconds] [--chords] [--compare] [--issue N] [--interface-size 200] file.pdf... opens the
     files, waits for them to be
     read, draws the window into a PNG and quits: how the window is checked
     without a screen (decision 0007).
@@ -64,6 +64,10 @@ public:
                 window->content->showInterfaceSize (interfaceSize);
             }
             if (args.indexOf ("--chords") >= 0) { window->content->showChords (true); args.removeString ("--chords"); }
+            // remembered from the last use otherwise: a picture shows what it was asked for
+            window->content->setCompare (args.contains ("--compare"), false);
+            args.removeString ("--compare");
+            if (args.indexOf ("--issue") >= 0) { issue = args[args.indexOf ("--issue") + 1].getIntValue(); args.removeRange (args.indexOf ("--issue"), 2); }
             if (args.indexOf ("--play") >= 0) { playFor = args[args.indexOf ("--play") + 1].getIntValue(); args.removeRange (args.indexOf ("--play"), 2); }
             const int select = args.indexOf ("--select");
             if (select >= 0 && select + 1 < args.size()) selectAfter = args[select + 1].getIntValue();
@@ -103,6 +107,7 @@ private:
     std::unique_ptr<MainWindow> window;
     juce::File screenshot;
     int selectAfter = -1;
+    int issue = -1;      // the place to check to show, by its row in the list
     int playFor = 0;     // seconds of playback before the picture
     float interfaceSize = 1.0f;
     int waited = 0;
@@ -114,6 +119,7 @@ private:
         {
             window->content->selectFile (selectAfter);
             selectAfter = -1;
+            if (issue >= 0) window->content->showIssueNumber (issue);
             waited = 1000;
             if (playFor > 0) window->content->play();
             return;

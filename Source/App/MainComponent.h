@@ -2,7 +2,8 @@
     MainComponent - the one window.
 
     Left: the PDFs dropped on it, each with how it went (checked, needs a
-    look, not converted). Right: the chosen PDF's page as printed, with every
+    look, not converted). Right: the chosen PDF's page as printed (and beside
+    it, with Compare on, the same page as it was read, 0018), with every
     bar that needs a look outlined in red, the list of what to look at under
     it, and the buttons: save the MusicXML, show it in the Finder, open it in
     Noterator. Converting happens off the main thread, two files at a time.
@@ -14,6 +15,7 @@
 #include "Harmony.h"
 #include "Midi.h"
 #include "Player.h"
+#include "ReadingPainter.h"
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
@@ -40,20 +42,29 @@ public:
     void show (Job* job, int page, int selectedIssue);
     void showPlaying (std::vector<Box> boxes) { playing = std::move (boxes); repaint(); }
     void showChords (bool on) { chords = on; repaint(); }
-    double scaleToView() const { return scale; }
+    // The page as it was read, beside the page as printed (0018).
+    void setCompare (bool on);
+    int viewY (double pageY) const;   // a height on the page, in this view
     void paint (juce::Graphics&) override;
-    void resized() override { image = {}; }
+    void resized() override { image = {}; reading = {}; }
     void mouseUp (const juce::MouseEvent&) override;
     std::function<void (int issue)> onIssueClicked;
     int preferredHeight (int width) const;
+    static constexpr int margin = 12, captionHeight = 26;
 
 private:
     Job* job = nullptr;
     int page = 0, selected = -1;
     std::vector<Box> playing;   // the bar being played, on this page
     bool chords = false;        // the chords each bar outlines, above it
-    juce::Image image;
-    double scale = 1.0;
+    bool compare = false;
+    juce::Image image, reading;
+    ReadingPainter painter;
+    const PageVerdict* pageRead() const;
+    float columnWidth (float width) const { return (width - static_cast<float> (margin * (compare ? 3 : 2))) / (compare ? 2.0f : 1.0f); }
+    float top() const { return static_cast<float> (margin + (compare ? captionHeight : 0)); }
+    double scale() const;             // of the page's points to this view
+    juce::Rectangle<float> onView (const Box&, int column) const;   // column 0 the print, 1 the reading
     void render();
 };
 
@@ -90,6 +101,8 @@ public:
     // draw the window into a PNG.
     bool allDone() const;
     void selectFile (int index);
+    void setCompare (bool on, bool remember = true);
+    void showIssueNumber (int n) { showIssue (n); }   // for the screenshot check
     void play() { if (player == nullptr || ! player->isPlaying()) togglePlay(); }
     bool keyPressed (const juce::KeyPress&) override;
 
@@ -101,7 +114,7 @@ private:
 
     juce::TextButton openButton { ui ("Open\xe2\x80\xa6") }, saveButton { ui ("Save MusicXML\xe2\x80\xa6") },
                      saveAllButton { ui ("Save All\xe2\x80\xa6") }, revealButton { "Show in Finder" }, noteratorButton { "Open in Noterator" },
-                     playButton { "Play" }, chordsButton { "Chords" }, midiButton { ui ("Export MIDI\xe2\x80\xa6") },
+                     playButton { "Play" }, chordsButton { "Chords" }, compareButton { "Compare" }, midiButton { ui ("Export MIDI\xe2\x80\xa6") },
                      prevPage { ui ("\xe2\x80\xb9") }, nextPage { ui ("\xe2\x80\xba") };
     juce::ListBox fileList { "Files", this };
 
@@ -112,6 +125,7 @@ private:
         int getNumRows() override;
         void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
         void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+        void selectedRowsChanged (int row) override;     // the arrow keys show each place in turn
         juce::String getNameForRow (int row) override;   // what VoiceOver reads
         juce::String getTooltipForRow (int row) override { return getNameForRow (row); }   // the whole message, where the row cuts it short
     } issueModel { *this };
@@ -124,6 +138,8 @@ private:
     Job* job() const { return current >= 0 && current < jobs.size() ? jobs[current] : nullptr; }
     void refresh();
     void showIssue (int issue);
+    int nextIssue (int step) const;       // the next place to check from here, or -1
+    bool listShown() const;               // the files make room for two pages in a small window
     void saveCurrent();
     void saveAll();
     enum class IfThere { Skip = 1, Replace, KeepBoth };   // a file already has the name

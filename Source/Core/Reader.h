@@ -32,6 +32,7 @@ struct PageVerdict
     std::string reason;
     bool partly = false;       // Music, but the page is damaged and some of it was not read
     int quarterTurns = 0;      // as PageInk: show the page turned this way so the marks line up
+    double width = 0, height = 0;   // of the page as read, in points
 };
 
 struct ReadResult

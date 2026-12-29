@@ -229,6 +229,15 @@ struct Item
 
 struct TieLink { int from = -1, to = -1; bool toNextSystem = false, fromLastSystem = false; bool shaped = false; };   // shaped: a whole curve, drawn exactly as a tie is
 
+// Something unsure in a bar, and the notes it is about (0018): none when it
+// is about the bar as a whole.
+struct Problem
+{
+    Issue::Level level;
+    std::string text;
+    std::vector<Box> at = {};
+};
+
 struct StaffBar
 {
     std::vector<Event> events;
@@ -243,8 +252,15 @@ struct StaffBar
     int multiRest = 0;
     Box box;
     int page = 0;
-    std::vector<std::pair<Issue::Level, std::string>> problems;
+    std::vector<Problem> problems;
 };
+
+std::vector<Box> boxesOf (const std::vector<Note>& notes)
+{
+    std::vector<Box> out;
+    for (const auto& n : notes) out.push_back (n.box);
+    return out;
+}
 
 // A volta bracket over bars of one system.
 struct VoltaRead
@@ -1637,17 +1653,17 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
         End first, last;
         for (size_t b = 0; b < bars.size(); ++b)
         {
-            bool unsure = false;
+            std::vector<Box> unsure;
             for (auto& e : bars[b].events)
             {
                 if (e.x < x0 || e.x > x1) continue;
-                if (hook != 0 && ! e.rest && e.x > x1 - 0.3 * sp) unsure = true;
+                if (hook != 0 && ! e.rest && e.x > x1 - 0.3 * sp) unsure.push_back (e.box);
                 for (auto& n : e.notes) n.pitch.octave += octaves;
                 if (first.bar < 0 || (first.bar == static_cast<int> (b) && e.offset < first.at)) first = { static_cast<int> (b), e.offset };
                 const Fraction end = e.offset + e.duration;
                 if (last.bar < static_cast<int> (b) || end > last.at) last = { static_cast<int> (b), end };
             }
-            if (unsure) bars[b].problems.push_back ({ Issue::Warning, "An octave line ends right at a note; check whether it is under the line." });
+            if (! unsure.empty()) bars[b].problems.push_back ({ Issue::Warning, "An octave line ends right at a note; check whether it is under the line.", unsure });
         }
         if (first.bar < 0) continue;
         Direction d;
@@ -1981,8 +1997,12 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             }
             if (! orderOk)
             {
-                bars[r].problems.push_back ({ Issue::Warning, "Accidentals at the start of the bar were not a key signature and belong to no note; they were left out." });
-                for (auto* a : run) a->attached = true;
+                bars[r].problems.push_back ({ Issue::Warning, "Accidentals at the start of the bar were not a key signature and belong to no note; they were left out.", {} });
+                for (auto* a : run)
+                {
+                    a->attached = true;
+                    bars[r].problems.back().at.push_back (page.glyphs[static_cast<size_t> (a->glyph)].box);
+                }
                 continue;
             }
             barKey[r] = sharps > 0 ? sharps : -flats;
@@ -1999,7 +2019,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             if (! a.attached)
             {
                 const int bar = barOf (a.x0);
-                if (bar >= 0) bars[static_cast<size_t> (bar)].problems.push_back ({ Issue::Warning, "An accidental that belongs to no note was left out." });
+                if (bar >= 0) bars[static_cast<size_t> (bar)].problems.push_back ({ Issue::Warning, "An accidental that belongs to no note was left out.", { page.glyphs[static_cast<size_t> (a.glyph)].box } });
             }
 
         // --- notes and rests into bars, with pitches
@@ -2038,6 +2058,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     const auto& hd = heads[static_cast<size_t> (h)];
                     Note n;
                     n.line = hd.line;
+                    n.box = page.glyphs[static_cast<size_t> (hd.glyph)].box;
                     n.notehead = hd.shape;
                     const int diatonic = base + hd.line;
                     n.pitch.step = ((diatonic % 7) + 7) % 7;
@@ -2083,14 +2104,14 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         // between the same two notes looks the same, and would
                         // make it a different note: say so.
                         if (tiedIn && alter != alterWithoutTie)
-                            bar.problems.push_back ({ Issue::Warning, "A tie carries an accidental into this bar. If the curve is a slur rather than a tie, the note is a semitone different; check it." });
+                            bar.problems.push_back ({ Issue::Warning, "A tie carries an accidental into this bar. If the curve is a slur rather than a tie, the note is a semitone different; check it.", { n.box } });
                     }
                     if (std::abs (hd.step - hd.line) > 0.3)
-                        bar.problems.push_back ({ Issue::Warning, "A notehead sits between a line and a space." });
+                        bar.problems.push_back ({ Issue::Warning, "A notehead sits between a line and a space.", { n.box } });
                     it.notes.push_back (n);
                 }
                 if (it.stem < 0 && (heads[static_cast<size_t> (it.heads.front())].kind == HeadKind::Black || heads[static_cast<size_t> (it.heads.front())].kind == HeadKind::Half))
-                    bar.problems.push_back ({ Issue::Warning, "A note without a stem was read as a quarter or half note." });
+                    bar.problems.push_back ({ Issue::Warning, "A note without a stem was read as a quarter or half note.", boxesOf (it.notes) });
             }
         }
         st.key = key;
@@ -2612,6 +2633,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 for (const auto& g : candidates)
                     for (int ii : g) trial -= items[static_cast<size_t> (ii)].duration * Fraction (1, 3);
                 if (trial != length) continue;
+                std::vector<Box> guessed;
                 for (const auto& g : candidates)
                     for (size_t k2 = 0; k2 < g.size(); ++k2)
                     {
@@ -2621,9 +2643,17 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         it.tuplet.start = k2 == 0;
                         it.tuplet.stop = k2 + 1 == g.size();
                         it.duration = itemDuration (it);
+                        for (const auto& n : it.notes) guessed.push_back (n.box);
                     }
-                bar.problems.push_back ({ Issue::Info, "Triplets without a printed 3 were read as triplets: the bar only adds up that way." });
+                bar.problems.push_back ({ Issue::Info, "Triplets without a printed 3 were read as triplets: the bar only adds up that way.", guessed });
             }
+
+            auto boxOf = [&] (const Item& it) {
+                if (it.rest) return it.glyph >= 0 ? page.glyphs[static_cast<size_t> (it.glyph)].box : Box {};
+                Box box;
+                for (const auto& n : it.notes) box.add (n.box);
+                return box;
+            };
 
             // Onsets: each voice in turn; a second voice lines up with the first by position.
             std::vector<std::pair<double, Fraction>> columns;
@@ -2642,6 +2672,14 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     longest = length;
                     continue;
                 }
+                // One voice of several: its own notes are what to look at.
+                auto printed = [&] (size_t most) {
+                    std::vector<Box> at;
+                    if (voices.size() > 1)
+                        for (int ii : voices[v])
+                            if (! items[static_cast<size_t> (ii)].grace && at.size() < most) at.push_back (boxOf (items[static_cast<size_t> (ii)]));
+                    return at;
+                };
                 Fraction t;
                 bool firstAnchored = false, firstSeen = false;
                 for (int ii : voices[v])
@@ -2669,10 +2707,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 }
                 if (t > longest) longest = t;
                 if (v > 0 && t < length && firstSeen && ! firstAnchored)
-                    bar.problems.push_back ({ Issue::Warning, "Voice " + std::to_string (v + 1) + " does not fill the bar and its first note could not be lined up with another part; check where it starts." });
+                    bar.problems.push_back ({ Issue::Warning, "Voice " + std::to_string (v + 1) + " does not fill the bar and its first note could not be lined up with another part; check where it starts.", printed (1) });
                 if (t > length)
                     bar.problems.push_back ({ Issue::Error, "Voice " + std::to_string (v + 1) + " adds up to " + t.str() + " beats, more than the "
-                                                             + std::to_string (time.beats) + "/" + std::to_string (time.beatType) + " bar holds." });
+                                                             + std::to_string (time.beats) + "/" + std::to_string (time.beatType) + " bar holds.", printed (999) });
             }
             bar.content = longest;
 
@@ -2697,6 +2735,12 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     e.stem = it.dir;
                     e.notes = it.notes;
                     e.x = it.x;
+                    e.box = boxOf (it);
+                    if (it.stem >= 0)
+                    {
+                        e.stemX = stems[static_cast<size_t> (it.stem)].x;
+                        e.stemEnd = stems[static_cast<size_t> (it.stem)].freeY;
+                    }
                     for (const auto& a : it.articulations) e.articulations.push_back (a);
                     for (const auto& s : it.slurs) e.articulations.push_back (std::string ("slur:") + (s.second ? "start:" : "stop:") + std::to_string (s.first));
                     bar.events.push_back (e);
@@ -3025,6 +3069,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
         const auto layout = findLayout (page);
         auto verdict = judgePage (page, layout);
         verdict.quarterTurns = page.quarterTurns;
+        verdict.width = page.width;
+        verdict.height = page.height;
         result.pages.push_back (verdict);
         if (verdict.kind != PageVerdict::Music)
         {
@@ -3247,11 +3293,18 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                     }
                     for (auto& d : sb.directions) { d.staff = staffNo; m.directions.push_back (d); }
                     for (auto& c : sb.clefs) { c.staff = staffNo; m.clefs.push_back (c); }
-                    m.places.push_back ({ sb.page, sb.box, sb.settled });
+                    m.places.push_back ({ sb.page, sb.box, sb.settled, staffNo });
                     if (std::getenv ("ANS_DEBUG_BARS") != nullptr)
                         std::fprintf (stderr, "BAR %d page %d box %.1f %.1f %.1f %.1f\n", globalBar + 1, sb.page + 1, sb.box.x0, sb.box.y0, sb.box.x1, sb.box.y1);
+                    // The same thing said of several notes of a bar is said once, of them all.
+                    const size_t firstHere = result.issues.size();
                     for (const auto& pr : sb.problems)
-                        result.issues.push_back ({ pr.first, sb.page, sb.box, globalBar, p, pr.second });
+                    {
+                        const auto same = std::find_if (result.issues.begin() + static_cast<std::ptrdiff_t> (firstHere), result.issues.end(),
+                                                        [&] (const Issue& i) { return i.level == pr.level && i.message == pr.text; });
+                        if (same == result.issues.end()) result.issues.push_back ({ pr.level, sb.page, sb.box, globalBar, p, pr.text, pr.at });
+                        else same->at.insert (same->at.end(), pr.at.begin(), pr.at.end());
+                    }
                 }
                 ++globalBar;
             }
@@ -3536,7 +3589,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 const auto& places = part.measures[r.bar].places;
                 const auto place = static_cast<size_t> (staff - 1) < places.size() ? places[static_cast<size_t> (staff - 1)] : PlaceOnPage {};
                 result.issues.push_back ({ Issue::Warning, place.page, place.box, static_cast<int> (r.bar), static_cast<int> (&part - parts.data()),
-                                           "A curve here could be a tie or the end of a slur over a line break; it was read as a slur. Check it." });
+                                           "A curve here could be a tie or the end of a slur over a line break; it was read as a slur. Check it.", { r.note->box } });
             };
             auto samePitch = [] (const Note& a, const Note& b) {
                 return a.pitch.step == b.pitch.step && a.pitch.octave == b.pitch.octave && a.pitch.alter == b.pitch.alter;

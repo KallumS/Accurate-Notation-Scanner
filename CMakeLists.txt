@@ -27,6 +27,7 @@ add_library(ScannerCore STATIC
     Source/Core/Layout.cpp
     Source/Core/Reader.cpp
     Source/Core/MusicXml.cpp
+    Source/Core/Reprint.cpp
     Source/Core/Midi.cpp
     Source/Core/Convert.cpp
     Source/Core/Chords.cpp
@@ -52,6 +53,7 @@ if(ANS_BUILD_TESTS)
         Tests/TestGlyphs.cpp
         Tests/TestShapes.cpp
         Tests/TestFixtures.cpp
+        Tests/TestReprint.cpp
         Tests/TestMidi.cpp
         Tests/TestChords.cpp
         Tests/TestHarmony.cpp

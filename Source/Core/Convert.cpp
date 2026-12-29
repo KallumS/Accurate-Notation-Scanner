@@ -145,11 +145,14 @@ std::string reportJson (const Conversion& c)
     for (size_t i = 0; i < c.read.issues.size(); ++i)
     {
         const auto& is = c.read.issues[i];
+        std::string notes;   // the boxes of the very notes it is about
+        for (const auto& b : is.at)
+            notes += (notes.empty() ? "[" : ", [") + number (b.x0) + ", " + number (b.y0) + ", " + number (b.x1) + ", " + number (b.y1) + "]";
         const char* level = is.level == Issue::Error ? "error" : is.level == Issue::Warning ? "warning" : "info";
         j += "    { \"level\": " + jsonString (level) + ", \"page\": " + std::to_string (is.page + 1)
            + ", \"bar\": " + std::to_string (is.measureIndex + 1) + ", \"part\": " + std::to_string (is.part + 1)
            + ", \"box\": [" + number (is.box.x0) + ", " + number (is.box.y0) + ", " + number (is.box.x1) + ", " + number (is.box.y1) + "]"
-           + ", \"message\": " + jsonString (is.message) + " }" + (i + 1 < c.read.issues.size() ? "," : "") + "\n";
+           + ", \"notes\": [" + notes + "], \"message\": " + jsonString (is.message) + " }" + (i + 1 < c.read.issues.size() ? "," : "") + "\n";
     }
     j += "  ]\n}\n";
     return j;

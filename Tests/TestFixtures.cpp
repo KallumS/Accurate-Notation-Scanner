@@ -132,6 +132,22 @@ std::vector<std::string> endingsOf (const Score& score)
 }
 } // namespace
 
+// What is printed: single lines throughout and one thin-thick line at the end.
+TEST ("Plain barlines are not read as double ones")
+{
+    for (const auto* name : { "ms_piano_things", "ms_mozart_k155_movement1", "ly_bach_bwv187.7" })
+    {
+        const auto c = convertPdf (fixture (std::string (name) + ".pdf"));
+        int doubles = 0;
+        for (const auto& part : c.read.score.parts)
+        {
+            for (const auto& m : part.measures) doubles += m.right.style == BarStyle::LightLight ? 1 : 0;
+            CHECK (part.measures.back().right.style == BarStyle::LightHeavy);
+        }
+        CHECK_EQ (doubles, 0);
+    }
+}
+
 TEST ("First and second endings are read, MuseScore and LilyPond alike")
 {
     // MuseScore: a first and a second ending, both closed, where MuseScore's

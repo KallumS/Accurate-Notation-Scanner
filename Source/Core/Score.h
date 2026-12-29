@@ -86,6 +86,7 @@ struct Note
     bool tieStartDrawn = false, tieStopDrawn = false;   // both its ends are on the page, drawn as a tie
     std::string notehead;          // "", "x", "diamond", "triangle", "slash"
     int line = 0;                  // staff position, half-spaces above the bottom line (for checking)
+    Box box;                       // the printed notehead
 };
 
 struct Tuplet
@@ -116,6 +117,8 @@ struct Event
     std::vector<Note> notes;       // empty for a rest
     std::vector<std::string> articulations; // MusicXML names: "staccato", "accent", "tenuto", "fermata"...
     double x = 0;                  // where it is on the page
+    Box box;                       // its printed noteheads, or the printed rest; empty if nothing is printed
+    double stemX = 0, stemEnd = 0; // the printed stem and its free end, when stem is not 0
 };
 
 struct Direction
@@ -157,6 +160,7 @@ struct PlaceOnPage
     int page = 0;
     Box box;
     bool settled = false;          // the beats of this staff's bar are settled by the whole part (0017)
+    int staff = 1;                 // within its part, 1-based
 };
 
 struct Measure
@@ -202,6 +206,7 @@ struct Issue
     int measureIndex = -1;         // 0-based bar in the score, or -1
     int part = -1;                 // 0-based, or -1
     std::string message;
+    std::vector<Box> at = {};      // the very notes it is about (0018); empty when it is about the whole bar
 };
 
 } // namespace ans

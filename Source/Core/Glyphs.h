@@ -26,6 +26,9 @@ namespace ans::glyphs
 // The SMuFL name at a code point, or "".
 const char* smuflName (unsigned codepoint);
 
+// The code point of a SMuFL name, or 0: for drawing it.
+unsigned codepoint (const std::string& smuflName);
+
 // True when the name is a SMuFL glyph name.
 bool isSmuflName (const std::string& name);
 
