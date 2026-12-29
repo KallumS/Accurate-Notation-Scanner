@@ -15,14 +15,18 @@ were not printed (extra) do not lower it; they lower the precision.
 
 and with --json, a machine-readable summary.
 """
-import difflib, json, sys, warnings
+import difflib, json, re, sys, warnings
 from collections import Counter
 warnings.filterwarnings("ignore")
 from music21 import converter, note, chord, stream, harmony
 
 
 def events(path):
-    s = converter.parse(path)
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    # Chord symbols are not compared, and music21 stops at some analysts' labels.
+    text = re.sub(r"<harmony\b.*?</harmony>", "", text, flags=re.S)
+    s = converter.parse(text, format="musicxml")
     parts = []
     for p in s.parts:
         bars = []

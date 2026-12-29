@@ -83,6 +83,7 @@ struct Note
     int accidental = 0;            // what is shown: -2 double flat ... 0 natural ... 2 double sharp
     bool cautionary = false;       // in brackets
     bool tieStart = false, tieStop = false;
+    bool tieStartDrawn = false, tieStopDrawn = false;   // both its ends are on the page, drawn as a tie
     std::string notehead;          // "", "x", "diamond", "triangle", "slash"
     int line = 0;                  // staff position, half-spaces above the bottom line (for checking)
 };
@@ -124,6 +125,8 @@ struct Direction
     bool below = true;
     std::string dynamics;          // "p", "mf", "sfz"...
     std::string words;
+    int octaveShift = 0;           // an 8va line: 1 sounds an octave higher, -1 lower, 2 is 15ma
+    bool octaveStop = false;       // where that line ends (Pitch is always what sounds)
 };
 
 struct ClefChange
@@ -153,6 +156,7 @@ struct PlaceOnPage
 {
     int page = 0;
     Box box;
+    bool settled = false;          // the beats of this staff's bar are settled by the whole part (0017)
 };
 
 struct Measure

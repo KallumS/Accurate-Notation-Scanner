@@ -256,7 +256,10 @@ std::string toMusicXml (const Score& score)
                     directionDone[i] = true;
                     w.open ("direction", { { "placement", d.below ? "below" : "above" } });
                     w.open ("direction-type");
-                    if (! d.dynamics.empty())
+                    if (d.octaveShift != 0)
+                        w.empty ("octave-shift", { { "type", d.octaveStop ? "stop" : d.octaveShift > 0 ? "down" : "up" },
+                                                   { "size", std::to_string (7 * std::abs (d.octaveShift) + 1) } });
+                    else if (! d.dynamics.empty())
                     {
                         w.open ("dynamics");
                         if (d.dynamics.rfind ("other:", 0) == 0) w.leaf ("other-dynamics", d.dynamics.substr (6));

@@ -159,5 +159,11 @@ python3 tools/corpus.py --sets bach,real,random --count 40
 
 See [CLAUDE.md](CLAUDE.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-GPL-3.0. MuPDF is AGPL-3.0; the SMuFL glyph names are the W3C Music
+## Licence
+
+This code is GPL-3.0. The app is built with MuPDF (AGPL-3.0) and JUCE 8, used
+here under its AGPL-3.0 option rather than its commercial licence. GPL-3.0
+allows that combination (section 13), and the AGPL's terms then apply to the
+app as a whole: whoever is given the app must be able to get all its source,
+which is this repository and the versions its build files pin. The SMuFL glyph names are the W3C Music
 Notation Community Group's.

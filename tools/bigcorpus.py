@@ -23,6 +23,7 @@ warnings.filterwarnings("ignore")
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCANNER = os.environ.get("ANS_SCANNER", os.path.join(ROOT, "build-core", "notation-scan"))
+MSCORE = os.environ.get("ANS_MSCORE", "mscore3")   # MuseScore 3, or 4 (its own kind of PDF)
 SCORE_EXT = (".mscx", ".mscz", ".mxl", ".musicxml", ".xml", ".krn", ".abc")
 
 
@@ -48,12 +49,24 @@ def gather(paths, exts, limit):
     return out[:limit] if limit else out
 
 
+def sampled(files, count):
+    import random
+    return sorted(random.Random(1).sample(files, count)) if 0 < count < len(files) else files
+
+
 def name_of(path, base):
     rel = os.path.relpath(path, base) if base else os.path.basename(path)
     return rel.replace("/", "__").rsplit(".", 1)[0].replace(" ", "_")
 
 
 # ---------------------------------------------------------------- MuseScore
+
+def opens_everything():
+    """Whether this MuseScore opens files saved by 3.5 and later as they are."""
+    r = subprocess.run([MSCORE, "--version"], capture_output=True, text=True, timeout=300)
+    m = re.search(r"(\d+)\.(\d+)", r.stdout + r.stderr)
+    return bool(m) and (int(m[1]), int(m[2])) >= (3, 5)
+
 
 def openable_copy(f, workdir):
     """MuseScore 3.2 refuses files saved by 3.5 and later (format 3.02),
@@ -88,29 +101,37 @@ def engrave_musescore(files, out, jobs):
     copies = os.path.join(out, "copies")
     os.makedirs(copies, exist_ok=True)
     todo = []
+    as_is = opens_everything()
     for f, n in files:
-        f = openable_copy(f, copies)
+        if not as_is:
+            f = openable_copy(f, copies)
         pdf, truth = os.path.join(pdfdir, n + ".pdf"), os.path.join(pdfdir, n + ".truth.musicxml")
         if not (os.path.exists(pdf) and os.path.exists(truth)) and not os.path.exists(os.path.join(pdfdir, n + ".failed")):
             todo.append((f, n, pdf, truth))
-    batches = [todo[i:i + 1] for i in range(0, len(todo), 1)]
 
     def run(batch):
         job = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
         json.dump([{"in": f, "out": [pdf, truth]} for f, n, pdf, truth in batch], job)
         job.close()
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        env = dict(os.environ)
+        if sys.platform != "darwin":   # MuseScore for the Mac has no such plugin, and shows no window for a job
+            env["QT_QPA_PLATFORM"] = "offscreen"
         try:
-            subprocess.run(["mscore3", "-j", job.name], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+            subprocess.run([MSCORE, "-j", job.name], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240 + 30 * len(batch))
         except subprocess.TimeoutExpired:
             pass
         os.unlink(job.name)
-        for f, n, pdf, truth in batch:
-            if not (os.path.exists(pdf) and os.path.exists(truth)):
-                open(os.path.join(pdfdir, n + ".failed"), "w").close()
 
+    def missing():
+        return [t for t in todo if not (os.path.exists(t[2]) and os.path.exists(t[3]))]
+
+    # Several to a launch, for speed; one bad file can stop the rest of its
+    # batch, so what is still missing is then tried alone.
     with ThreadPoolExecutor(jobs) as ex:
-        list(ex.map(run, batches))
+        list(ex.map(run, [todo[i:i + 12] for i in range(0, len(todo), 12)]))
+        list(ex.map(run, [[t] for t in missing()]))
+    for f, n, pdf, truth in missing():
+        open(os.path.join(pdfdir, n + ".failed"), "w").close()
     return [(n, os.path.join(pdfdir, n + ".pdf"), os.path.join(pdfdir, n + ".truth.musicxml")) for f, n in files
             if os.path.exists(os.path.join(pdfdir, n + ".truth.musicxml"))]
 
@@ -415,6 +436,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--sample", type=int, default=0, help="this many files, chosen at random but the same ones each time")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--resume", action="store_true", help="keep the results a stopped run already has")
     ap.add_argument("--redo", default="", help="names (comma-separated) to engrave and check again, with --resume")
@@ -422,12 +444,12 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     base = os.path.commonpath([os.path.abspath(p) for p in a.inputs]) if len(a.inputs) > 1 else os.path.abspath(a.inputs[0])
     if a.mode == "musescore":
-        files = [(f, name_of(os.path.abspath(f), base)) for f in gather(a.inputs, SCORE_EXT, a.limit)]
+        files = [(f, name_of(os.path.abspath(f), base)) for f in sampled(gather(a.inputs, SCORE_EXT, a.limit), a.sample)]
         triples = engrave_musescore(files, a.out, max(1, a.jobs // 2))
         with ThreadPoolExecutor(a.jobs) as ex:
             results = list(ex.map(check_musicxml, triples))
     else:
-        files = [(f, name_of(os.path.abspath(f), base)) for f in gather(a.inputs, (".ly",), a.limit)]
+        files = [(f, name_of(os.path.abspath(f), base)) for f in sampled(gather(a.inputs, (".ly",), a.limit), a.sample)]
         d = os.path.join(a.out, "pdf")
         os.makedirs(d, exist_ok=True)
         redo = set(x for x in a.redo.split(",") if x)
