@@ -27,3 +27,5 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0020](0020-what-belongs-to-a-system.md) | What belongs to a system is told by where it stands, when no line joins it | Accepted |
 | [0021](0021-ordinary-mistakes.md) | What two voices, a curve or a small note say is read from where they stand | Accepted |
 | [0022](0022-how-high-a-curve-arches.md) | How high a curve arches tells a tie from a slur when its ends do not | Accepted |
+| [0023](0023-whose-rest-and-how-long.md) | Whose a rest is, and how long, is told by the voices around it | Accepted |
+| [0024](0024-the-count-keeps-its-place.md) | The count keeps its place, and the engraver's file is checked against the score | Accepted |

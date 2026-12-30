@@ -1,0 +1,27 @@
+# 30 December 2026: rests, and the count itself
+
+Asked for: sort the 1,400 song bars wrong only in their rests, fix or mark the real misreadings;
+then stop the comparison losing its place, and give the figures again. Rules and figures are in
+decisions 0023 and 0024.
+
+- The 641 bars in the songs studied were sorted by cause. 414 were proven faults of the comparison
+  file: the composer's own score puts the rest on the staff where it is printed and read. Another
+  128 were one song, read wrongly, where the singer counts in C and the piano in 12/8.
+- The reader now settles whose a hanging rest is by which voice needs it, and gives a rest that
+  fills its bar the bar's real length.
+- The count was mended next: bars lined up for all parts at once, whole-bar rests as written,
+  MuseScore's rests put right from the score. Then four versions were counted again.
+- Looking at what got worse, not only at the total, found four faults of my own: a singer left in
+  2/4 while the piano changed to 6/8; a song whose bars alternate between 6/8 and 9/8 read as one of
+  them (-64 notes, now +1); six pieces whose export lacks bars, corrected against the wrong bar; and
+  two half-read bars passing as one bar cut in two.
+- Two made scores joined the tests. One of them showed that Compare drew a part in the treble clef
+  when its bass clef came while it was not printed. The saved file was right; the drawing is now too.
+- 96 tests pass, three of them new, and 12 for the comparison. Hairpins and dynamics are as they were.
+- The song kept in the small sets that got worse by one rest (*Aloha Oe*) reads as printed: its last
+  bar has three beats on the page and four in the file, by rests that are not printed.
+
+![Before and after](../rests-before-after.png)
+
+Still open: ties where two voices share a head; notes missing or added where voices cross staves;
+songs that alternate between two time signatures have their other bars marked.

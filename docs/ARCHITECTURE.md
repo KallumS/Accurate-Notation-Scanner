@@ -39,7 +39,7 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   What belongs to a system when no line joins it: 0020.
 - **Reader** does the music, staff by staff and bar by bar (see the
   comments at the top of `Reader.h`), then the whole-score passes: tie
-  consistency (0021, 0022), octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, the bar check.
+  consistency (0021, 0022), octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, whose and how long the rests are (0023), the bar check.
 - **Reprint** draws a page again from the Score, as named symbols and lines
   with places but no fonts, for looking at beside the print (0018).
 - **MusicXml** writes partwise MusicXML 4.0 with exact divisions.
@@ -77,4 +77,6 @@ focus ring and click rule; `SystemSettings` reads Increase Contrast (0014).
   compares (`tools/compare.py`). `tools/flagcheck.py` lists wrong bars that
   were not marked; `tools/marks.py` decides what counts as marked
   (`Tests/test_marks.py`).
+- `tools/truth.py` puts right the rests MuseScore exports wrongly, from the score
+  itself; `tools/bigcorpus.py` uses it (0024, `Tests/test_compare.py`).
 - `Tests/cli.sh` - the command-line converter's files and exit statuses.

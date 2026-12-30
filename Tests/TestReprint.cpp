@@ -55,6 +55,7 @@ TEST ("Redrawn: every notehead stands where it is printed (Mozart, K. 155)") { s
 TEST ("Redrawn: every notehead stands where it is printed (Webern, Op. 16 No. 2)") { sameHeads ("ms_webern_webern_dormi_jesu_op_16_no_2"); }
 TEST ("Redrawn: every notehead stands where it is printed (Bach, LilyPond)") { sameHeads ("ly_bach_bwv187.7"); }
 TEST ("Redrawn: every notehead stands where it is printed (transposing orchestra)") { sameHeads ("ms_orchestra_transposed"); }
+TEST ("Redrawn: every notehead stands where it is printed (a part in the bass clef, not shown in the first line)") { sameHeads ("ms_rests"); }
 
 TEST ("A note read a step too high is redrawn a step too high")
 {

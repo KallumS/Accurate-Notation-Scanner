@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Checks the comparison itself (0024) on small bars worked out by hand.
+
+    python3 Tests/test_compare.py      (needs music21 for the last class)
+"""
+import os, sys, tempfile, unittest
+import xml.etree.ElementTree as ET
+from collections import Counter
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from truth import correct
+try:
+    import compare
+except ImportError:
+    compare = None
+
+
+def part(*bars):
+    return [Counter(b.split()) for b in bars]
+
+
+@unittest.skipIf(compare is None, "music21 is not installed")
+class LiningUp(unittest.TestCase):
+    def test_the_same(self):
+        p = [part("a b", "c", "d")]
+        self.assertEqual(compare.line_up(p, p), [(0, 0), (1, 1), (2, 2)])
+
+    def test_one_bar_not_read(self):
+        self.assertEqual(compare.line_up([part("a b", "c d", "e f")], [part("a b", "e f")]), [(0, 0), (1, None), (2, 1)])
+
+    def test_one_bar_too_many(self):
+        self.assertEqual(compare.line_up([part("a b", "e f")], [part("a b", "c d", "e f")]), [(0, 0), (None, 1), (1, 2)])
+
+    def test_music_that_repeats_keeps_its_place(self):
+        # One note wrong in bar 2; bars 3 and 4 are the same music as bars 1 and 2.
+        truth = [part("a b c", "d e f", "a b c", "d e f")]
+        read = [part("a b c", "d e x", "a b c", "d e f")]
+        self.assertEqual(compare.line_up(truth, read), [(0, 0), (1, 1), (2, 2), (3, 3)])
+
+    def test_every_bar_a_little_wrong_is_still_bar_for_bar(self):
+        truth = [part("a b c", "a b d", "a b c", "a b d")]
+        read = [part("a b x", "a b x", "a b x", "a b x")]
+        self.assertEqual(compare.line_up(truth, read), [(0, 0), (1, 1), (2, 2), (3, 3)])
+
+    def test_the_parts_decide_together(self):
+        # The upper part rests throughout; only the lower one tells which bar is missing.
+        truth = [part("r", "r", "r"), part("a", "b", "c")]
+        read = [part("r", "r"), part("a", "c")]
+        self.assertEqual(compare.line_up(truth, read), [(0, 0), (1, None), (2, 1)])
+
+    def test_a_part_that_was_not_read(self):
+        self.assertEqual(compare.line_up([part("a", "b"), part("c", "d")], [part("a", "b")]), [(0, 0), (1, 1)])
+
+
+PICKUP = """<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list>
+<part id="P1"><measure number="0" implicit="yes"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+</attributes><note><rest measure="yes"/><duration>2</duration><voice>1</voice></note></measure></part></score-partwise>"""
+
+
+@unittest.skipIf(compare is None, "music21 is not installed")
+class Rests(unittest.TestCase):
+    def test_a_whole_bar_rest_lasts_as_long_as_the_file_says(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".musicxml", delete=False) as f:
+            f.write(PICKUP)
+        try:
+            bars = compare.events(f.name)[0]
+        finally:
+            os.unlink(f.name)
+        self.assertEqual([(str(k[1]), float(k[2])) for k in bars[0]], [("rest", 1.0)])
+
+
+def score(staves, bars):
+    """bars: for each staff, the inside of its one <voice>"""
+    return ("<museScore><Score><Part>" + "".join(f'<Staff id="{i + 1}"/>' for i in range(staves)) + "</Part>"
+            + "".join(f'<Staff id="{i + 1}"><Measure><voice>{b}</voice></Measure></Staff>' for i, b in enumerate(bars)) + "</Score></museScore>")
+
+
+def corrected(mscx, notes):
+    xml = ('<score-partwise><part id="P1"><measure number="1"><attributes><divisions>6</divisions></attributes>' + notes + "</measure></part></score-partwise>")
+    with tempfile.NamedTemporaryFile("w", suffix=".mscx", delete=False) as f:
+        f.write(mscx)
+    tree = ET.ElementTree(ET.fromstring(xml))
+    try:
+        result = correct(f.name, tree)
+    finally:
+        os.unlink(f.name)
+    return result, [(e.tag, e.findtext("staff"), e.findtext("duration")) for e in tree.getroot().find("part/measure") if e.tag != "attributes"]
+
+
+REST = "<Rest>{}<durationType>quarter</durationType></Rest>"
+CHORD = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note></Chord>"
+
+
+def xnote(voice, staff, duration, rest=False):
+    return (f"<note>{'<rest/>' if rest else '<pitch><step>C</step><octave>4</octave></pitch>'}<duration>{duration}</duration>"
+            f"<voice>{voice}</voice><type>quarter</type><staff>{staff}</staff></note>")
+
+
+class Truth(unittest.TestCase):
+    def test_a_rest_goes_to_the_staff_it_is_drawn_on(self):
+        mscx = score(2, [REST.format("<staffMove>1</staffMove>") + CHORD, CHORD + CHORD])
+        result, notes = corrected(mscx, xnote(1, 1, 6, True) + xnote(1, 1, 6) + "<backup><duration>12</duration></backup>" + xnote(5, 2, 6) + xnote(5, 2, 6))
+        self.assertEqual(result, (1, 0, 0))
+        self.assertEqual([n[1] for n in notes], ["2", "1", None, "2", "2"])
+
+    def test_a_rest_gets_its_written_length_and_the_next_voice_still_starts_together(self):
+        # A quarter rest exported as 4 of 6 divisions; then the way back is 12, not 10.
+        mscx = score(2, [REST.format("") + CHORD, CHORD + CHORD])
+        result, notes = corrected(mscx, xnote(1, 1, 4, True) + xnote(1, 1, 6) + "<backup><duration>10</duration></backup>" + xnote(5, 2, 6) + xnote(5, 2, 6))
+        self.assertEqual(result, (0, 1, 0))
+        self.assertEqual([n[2] for n in notes], ["6", "6", "12", "6", "6"])
+
+    def test_a_voice_that_does_not_agree_is_left_alone(self):
+        mscx = score(1, [REST.format("<staffMove>1</staffMove>")])
+        result, notes = corrected(mscx, xnote(1, 1, 6) + xnote(1, 1, 6))
+        self.assertEqual(result, (0, 0, 1))
+        self.assertEqual([n[1] for n in notes], ["1", "1"])
+
+    def test_a_piece_with_other_bars_is_left_alone(self):
+        mscx = score(1, [REST.format("")]).replace("</Measure>", "</Measure><Measure><voice></voice></Measure>")
+        result, notes = corrected(mscx, xnote(1, 1, 4, True))
+        self.assertEqual(result, (0, 0, -1))
+        self.assertEqual(notes, [("note", "1", "4")])
+
+
+if __name__ == "__main__":
+    unittest.main()

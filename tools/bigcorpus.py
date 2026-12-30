@@ -16,12 +16,15 @@ printed (tools/marks.py): first the number that matters most (decision
 0002), bars that were wrong with no mark on them; then recall, precision and
 the rest.
 """
-import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, warnings
+import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, warnings, zipfile
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 warnings.filterwarnings("ignore")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+from truth import correct
 SCANNER = os.environ.get("ANS_SCANNER", os.path.join(ROOT, "build-core", "notation-scan"))
 MSCORE = os.environ.get("ANS_MSCORE", "mscore3")   # MuseScore 3, or 4 (its own kind of PDF)
 SCORE_EXT = (".mscx", ".mscz", ".mxl", ".musicxml", ".xml", ".krn", ".abc")
@@ -132,6 +135,19 @@ def engrave_musescore(files, out, jobs):
         list(ex.map(run, [[t] for t in missing()]))
     for f, n, pdf, truth in missing():
         open(os.path.join(pdfdir, n + ".failed"), "w").close()
+    # The export's own mistakes about rests, put right from the score (0023); the export is kept.
+    for f, n in files:
+        exported, truth = os.path.join(pdfdir, n + ".exported.musicxml"), os.path.join(pdfdir, n + ".truth.musicxml")
+        if f.endswith((".mscx", ".mscz")) and os.path.exists(truth) and not os.path.exists(exported):
+            try:
+                tree = ET.parse(truth)
+                moved, timed, left = correct(f, tree)
+            except (ET.ParseError, ValueError, KeyError, StopIteration, zipfile.BadZipFile) as e:
+                print(f"  {n}: the export was left as it is ({type(e).__name__}: {e})", file=sys.stderr)
+                continue
+            shutil.copyfile(truth, exported)
+            if moved or timed:
+                tree.write(truth, encoding="UTF-8", xml_declaration=True)
     return [(n, os.path.join(pdfdir, n + ".pdf"), os.path.join(pdfdir, n + ".truth.musicxml")) for f, n in files
             if os.path.exists(os.path.join(pdfdir, n + ".truth.musicxml"))]
 

@@ -1,4 +1,4 @@
-"""Twelve small MuseScore scores for page layouts and ordinary things the reader once got wrong.
+"""Fourteen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -20,6 +20,10 @@ ms_moved_curves  ties moved away from their notes and slurs moved in to where a 
                  do by hand, also over the end of a line: only how high they arch tells them apart
 ms_either_curve  a tie moved to where a slur stands (bar 1), slurs moved to where a tie stands (2 and 3):
                  the page does not say which, so each must be marked; bar 4 is plain
+ms_rests         a pickup in which the voice rests and another voice is hidden, and the short last bar
+                 that completes it; rests of the piano's upper staff that hang nearer to the lower one
+                 (bar 2) and the reverse (bar 3); a rest under a triplet of the other voice (bar 4)
+ms_two_times     a voice in C against a piano in 12/8, whose signature is followed by a C for the singer
 """
 import os
 import sys
@@ -241,6 +245,40 @@ either = [
     notes("G4 F4", "half"),
 ]
 out["ms_either_curve"] = score([part([1], "Voice", "G")], [staff(1, either, 0, "Either", ())])
+
+# --- rests
+def hung(typ, y): return f'<Rest><offset x="0" y="{y}"/><durationType>{typ}</durationType></Rest>'
+
+
+def short(s, n):    # the first or last bar lasts n quarters
+    k = s.index("<Measure>") if n == 1 else s.rindex("<Measure>")
+    return s[:k] + f'<Measure len="{n}/4">' + s[k + 9:]
+
+
+silent = lambda n: f"<Rest><durationType>measure</durationType><duration>{n}/4</duration></Rest>"
+sung = [silent(1), notes("G4 A4 G4 E4"), notes("F4 A4 G4 F4"), notes("E4 G4 E4 D4"), silent(3)]
+second = [silent(1), silent(4), silent(4), notes("C3 E3 C3 B2"), notes("C3 C3 C3")]
+high = [chord("G4"), two(notes("E5 D5", "half"), hung("quarter", 6.5) + chord("G4") + chord("F4", "half")), notes("D5 C5", "half"),
+        two(triplet(notes("E5 D5 C5", "eighth")) + notes("B4 A4 G4"), hung("quarter", 1) + notes("G4 F4 E4")), notes("E4 G4 C5")]
+deep = [chord("E3"), notes("C3 G2", "half"), two(hung("quarter", -6.5) + chord("A3") + chord("G3", "half"), notes("F2 C3", "half")), notes("C3 G2", "half"), notes("C3 E3 C3")]
+out["ms_rests"] = score([part([1], "Voice", "G"), part([2], "Bass", "F", HIDE), part([3, 4], "Piano", "GF", brace=2)],
+                        [short(short(staff(k, b, 0, "Rests", (3,)), 1), 3) for k, b in enumerate((sung, second, high, deep), 1)],
+                        "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
+
+# --- two time signatures side by side
+def in_time(s, sig): return s.replace("<TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>", sig)
+
+
+TWELVE = "<TimeSig><sigN>12</sigN><sigD>8</sigD></TimeSig>"
+FOR_SINGER = '<Symbol><name>timeSigCommon</name><font>Bravura</font><offset x="-3" y="2"/></Symbol>'
+STRETCHED = "<TimeSig><subtype>1</subtype><sigN>4</sigN><sigD>4</sigD><stretchN>2</stretchN><stretchD>3</stretchD></TimeSig>"
+whole = "<Rest><durationType>measure</durationType><duration>12/8</duration></Rest>"
+singer = ["<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>", notes("G4 A4 G4 E4"), notes("F4 E4", "half"), chord("C4", "whole")]
+right = [notes("C5 E5 G5 " * 4, "eighth"), notes("C5 E5 G5 " * 4, "eighth"), whole, notes("B4 D5 F5 C5 E5 G5 " * 2, "eighth")]
+left = ["".join(beat(p, dots=1) for p in "C3 G2 C3 G2".split())] * 2 + [whole] + ["".join(beat(p, dots=1) for p in "G2 C3 G2 C3".split())]
+out["ms_two_times"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                            [in_time(staff(1, singer, 0, "Two times"), STRETCHED), in_time(staff(2, right, 0), TWELVE + FOR_SINGER), in_time(staff(3, left, 0), TWELVE + FOR_SINGER)],
+                            "<systemHeaderTimeSigDistance>5</systemHeaderTimeSigDistance>")
 
 if __name__ == "__main__":
     for name, text in out.items():

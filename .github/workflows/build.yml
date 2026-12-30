@@ -35,6 +35,7 @@ jobs:
           cmake --build build-core
           ctest --test-dir build-core --output-on-failure
           python3 Tests/test_marks.py
+          python3 Tests/test_compare.py
       - name: The app compiles
         run: |
           cmake -B build -G Ninja -DANS_SYSTEM_MUPDF=ON -DCMAKE_BUILD_TYPE=Release

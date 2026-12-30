@@ -251,6 +251,10 @@ private:
             Fraction length;
             for (const auto& e : m.events) if (! e.grace) length = std::max (length, e.offset + e.duration, [] (Fraction a, Fraction c) { return a < c; });
 
+            // A clef given while its staff is not printed holds when it is.
+            for (const auto& c : m.clefs)
+                if (std::none_of (m.places.begin(), m.places.end(), [&] (const PlaceOnPage& pl) { return pl.staff == c.staff; })) run[c.staff].clef = c.clef;
+
             double partBottom = -1;
             for (const auto& pl : m.places) if (pl.page == page) partBottom = std::max (partBottom, Staff (pl.box).bottom());
             for (size_t k = 0; k < m.places.size(); ++k)

@@ -8,33 +8,33 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,349 | 89.00% → **93.78%** | 93.90% | 7.75% → **2.33%** | 6.17% |
-| OpenScore String Quartets | 132 | 91.65% → **98.54%** | 98.57% | 13.51% → **0.34%** | 2.23% |
-| Mozart piano sonatas | 58 | 96.50% → **97.68%** | 97.65% | 1.65% → **0.62%** | 9.89% |
-| Beethoven quartets | 70 | 97.19% → **99.71%** | 99.69% | 5.30% → **0.15%** | 2.39% |
-| **All four** (3.46 million notes) | 1,609 | 91.11% → **96.55%** | | 10.46% → **1.03%** | |
+| OpenScore Lieder | 1,349 | 89.68% → **94.16%** | 94.28% | 5.68% → **1.33%** | 6.21% |
+| OpenScore String Quartets | 132 | 91.92% → **98.55%** | 98.59% | 9.38% → **0.32%** | 2.22% |
+| Mozart piano sonatas | 58 | 96.56% → **97.72%** | 97.69% | 1.53% → **0.50%** | 9.87% |
+| Beethoven quartets | 70 | 97.34% → **99.71%** | 99.70% | 3.73% → **0.15%** | 2.29% |
+| **All four** (3.46 million notes) | 1,609 | 91.55% → **96.72%** | | 7.34% → **0.67%** | |
 
-- **"Passed every check" is not proof:** 180 scores did, and 134 of them were exact.
+- **The count was mended (0024), so these figures replace earlier ones and are not to be set
+  beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
+  96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,532 unmarked bars,
+  is the reader's work on rests (0023).
+- **"Passed every check" is not proof:** 181 scores did, and 141 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
-  differently from the original, and they held 45% of all the songs' unmarked wrong
-  bars. In those 71, notes right went from 71.9% to 90.8%, and unmarked wrong bars
-  from 7,223 to 1,282.
-- **What to expect from a song not seen before:** 634 songs were kept aside while the
-  rules for ordinary mistakes and ties were made (0021, 0022). They read 94.0% of notes
-  right, with 1.9% of bars wrong and unmarked (93.3% and 3.0% before those rules).
-- **Not every difference is a misreading.** Many of the bars counted wrong in songs are read
-  as printed, while the original file gives a rest to the piano's other staff, or writes an
-  ornament out in notes. They are counted as wrong all the same.
-- *Hymne à Vénus* (Holmès) is counted 758 notes too low: `tools/compare.py` loses its
-  place among bars that are nearly alike. Bar against bar it reads better than before.
-  For the same reason a few songs that repeat themselves move by hundreds of notes when a
-  handful of ties change, up or down: about half of the songs' last gain in notes right
-  (0022) is that. The fall in unmarked wrong bars is not.
+  differently from the original. In those 71, notes right went from 72.8% to 91.5%, and unmarked
+  wrong bars from 5,120 to 932: still 29% of all the songs' unmarked wrong bars.
+- **What to expect from a song not seen before:** 634 songs were kept aside while the rules for
+  ordinary mistakes, ties and rests were made (0021-0023). They read 94.2% of notes right, with
+  0.94% of bars wrong and unmarked (93.7% and 1.79% before those rules). One fault of the new rules
+  was found by looking at these songs, so they are no longer quite unseen; without its repair the
+  figure was 0.97%.
+- **Not every difference is a misreading.** Some songs' files write an ornament out in notes, or
+  give a tie to a voice that has already ended. They are counted as wrong all the same.
 - 3 songs and 5 quartets could not be compared and are not in the figures. The
   version before could not be compared on 4 and 9, so its totals differ a little.
 - **Hairpins** (0019), on 57 scores kept back while the rules were made: 70.4% of
   2,359 right in part, staff, kind, first and last beat; 11% not read.
   **Dynamics** there: 86.4% of 6,416 right in part, staff and beat.
+- The LilyPond and small-set figures that follow are from the count before it was mended.
 - **LilyPond**, 93 short pieces of music21's corpus and random scores: 95.08% →
   95.59%, none worse. One more (Weber's *Concertino*) is left out: musicxml2ly
   makes 23,000 bars of it. Mutopia has not been run again.

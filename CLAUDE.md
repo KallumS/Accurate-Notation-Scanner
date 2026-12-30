@@ -37,6 +37,7 @@ build-core/notation-scan x.pdf --midi x.mid
 python3 tools/corpus.py --sets bach,real,random --count 40
 python3 tools/flagcheck.py corpus-out musescore    # wrong bars that were NOT marked
 python3 Tests/test_marks.py                        # the counting itself
+python3 Tests/test_compare.py                      # the lining-up, and the corrected truth (0024)
 # why a file reads wrong (or open it in the app with Compare on, 0018)
 ANS_DEBUG_ITEMS=1 build-core/notation-scan x.pdf --stdout -q    # every chord and rest per bar
 ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve and what it joined
@@ -50,7 +51,8 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
   bar nobody is told about is a step back (0002).
 - **LilyPond's numbers include musicxml2ly's own mistakes** (empty bars, lost
   ties, wild beams): look at the PDF before blaming the reader. MuseScore's
-  truth is MuseScore's own MusicXML of what it engraved, so it is exact.
+  truth is MuseScore's own MusicXML of what it engraved: exact but for some
+  rests, which `tools/truth.py` puts right from the score (0024).
 - **Look at the page** (`tools`-style crop with pymupdf, or the app's
   screenshot) - a stem from the wrong head is obvious there and invisible in
   the numbers.
@@ -107,8 +109,8 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
 ## Where things stand (2026-11-09)
 
 - 2,506 test pieces, 3.79 million notes: 94.0% read exactly (docs/ACCURACY.md).
-  Biggest remaining silent errors: ties vs slurs between equal notes,
-  cross-staff piano writing, a second voice starting mid-bar.
+  (November; see below for now.) Biggest remaining silent errors: ties where voices
+  share a head, notes missing or added where voices cross staves.
 - Mutopia (LilyPond sources, MIDI truth), whole archive: 1,473 pieces,
   1.35M notes, 76.7% right pitch in sequence, median piece 97.5%
   (docs/ACCURACY.md). Weakest: big orchestral scores (57%). Not read yet:
@@ -126,10 +128,10 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
   as Noterator feeds them (each written note its own key; Dynamic 0).
 - Instruments from part names, transposition from key signatures (0013):
   96/96 parts right on `tools/transposingscore.py` engravings.
-- The worst songs (0020) and ordinary mistakes (0021, ties 0022), 2026-12-30: all four collections
-  96.55% of notes right, 1.03% of bars wrong with no mark. `tools/layoutscore.py` makes the test scores.
-- An outside review (2026-12-29, docs/sessions): the figures for marked bars in
-  docs/ACCURACY.md are the old generous count; rerun the collections.
+- The worst songs (0020), ordinary mistakes (0021, ties 0022, rests 0023) and a mended count (0024),
+  2026-12-30: all four collections 96.72% of notes right, 0.67% of bars wrong with no mark. `tools/layoutscore.py` makes the test scores.
+- An outside review (2026-12-29, docs/sessions): the November figures for marked bars, further
+  down in docs/ACCURACY.md, are the old generous count.
 - The Mac CI job is cancelled by GitHub before it starts (account's Mac
   runners); the Linux jobs, including MuPDF built from source, pass. The
   user builds with `build-mac.command` until that is fixed.
