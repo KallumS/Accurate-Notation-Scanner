@@ -36,6 +36,7 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   joins them into systems (a line, bracket or brace at their left), makes a
   braced group one part, and finds barlines: upright strokes spanning a
   staff exactly with no notehead at either end (pieces of one line joined).
+  What belongs to a system when no line joins it: 0020.
 - **Reader** does the music, staff by staff and bar by bar (see the
   comments at the top of `Reader.h`), then the whole-score passes: tie
   consistency, octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, the bar check.

@@ -44,10 +44,12 @@ songs. Each cause was looked at on the page.
 
 ## Consequences
 
-- Run whole on the four collections (nearly the final version): songs 91.66% ->
-  93.12% of notes right, unmarked wrong bars 16,155 -> 8,396; the others the same or
-  better. The last changes, to rules 9 and 10, were only measured on 43 pieces that
-  had dipped: a full run of the final version is still to do.
+- Run whole on the four collections: songs 91.66% -> 93.20% of notes right, unmarked
+  wrong bars 16,155 -> 8,254 (408 songs better, 20 worse, most by a note or a bar);
+  quartets 2,495 -> 2,036, Mozart 159 -> 154, Beethoven 260 -> 250. Hairpins,
+  dynamics, LilyPond and the small MuseScore set: no worse.
+- Songs that were not looked at gained little (3.09% -> 2.96% of bars wrong and
+  unmarked): these rules mend scores that were broken, not the ordinary mistakes.
 - *L'absence* (Grandval), *Frühlingslied* and *In April Mood* score lower: hidden
   staves or dashed barlines the original counts otherwise. *Hymne à Vénus* scores
   lower only because `compare.py` loses its place; bar against bar it has 24 wrong
