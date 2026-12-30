@@ -78,8 +78,7 @@ how much of the printed music was read.
 
 The last column matters most: those are mistakes the app does not tell you about.
 In the songs, nearly half of them sit in about 70 songs where a part or some bars
-were counted wrongly. The rest are mostly ties, and dense piano writing that
-passes between the two staves.
+were counted wrongly.
 
 Hairpins are harder: about 70% have the right staff, beginning and end, and a
 wrong one is usually not marked. Dynamics: about 87%.
