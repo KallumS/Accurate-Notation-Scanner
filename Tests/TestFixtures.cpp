@@ -121,6 +121,8 @@ TEST ("MuseScore: five verses held, whose lines are not a staff") { checkFixture
 TEST ("MuseScore: a small staff under the voice, more grace notes than notes, a natural that is no change of key") { checkFixture ("ms_small_staff"); }
 TEST ("MuseScore: signs of a key told from accidentals of notes") { checkFixture ("ms_key_or_note"); }
 TEST ("MuseScore: a voice that divides onto two staves and joins again") { checkFixture ("ms_voice_divides"); }
+TEST ("MuseScore: ties and slurs on equal notes, small notes, a voice from mid-bar, high signs") { checkFixture ("ms_ties_voices"); }
+TEST ("MuseScore: the time changes while a staff is hidden") { checkFixture ("ms_hidden_time"); }
 TEST ("LilyPond: Monteverdi madrigal") { checkFixture ("ly_monteverdi_madrigal.3.1"); }
 TEST ("LilyPond: Bach chorale BWV 187.7") { checkFixture ("ly_bach_bwv187.7"); }
 

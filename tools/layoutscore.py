@@ -1,4 +1,4 @@
-"""Eight small MuseScore scores for page layouts the reader once got wrong.
+"""Ten small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -12,6 +12,10 @@ ms_small_staff   an easier line on a small staff under the voice; more grace not
 ms_key_or_note   accidentals beside a key signature that are not part of it: a flat after three flats,
                  naturals of a cancelled key level with the first chord, two voices on one beat
 ms_voice_divides one staff that becomes two, braced, and one again
+ms_ties_voices   ties and slurs between equal notes, dotted ones too; a head two voices share, tied in
+                 one; a voice that starts in the middle of a bar; another verse in small notes; a whole
+                 note against another voice's stem; a triplet in one voice of two; signs high above
+ms_hidden_time   the time changes while a voice's staff is hidden
 """
 import os
 import sys
@@ -147,6 +151,59 @@ left = [notes("Eb3 Bb2", "half")] * 4 + [two(notes("E3 E3", "half"), notes("Db3 
         key_sig(2) + notes("D3 A2", "half"), notes("E3 A2", "half"), notes("D3 F#3", "half"), notes("A2 D3", "half"),
         key_sig(0) + chord("F2+C3+F3", "half") + chord("F2+C3", "half"), notes("C3 E3", "half"), notes("G2 G3", "half"), notes("C3 C2", "half")]
 out["ms_key_or_note"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, top, -3, "Key or note", (4, 10)), staff(2, left, -3)])
+
+# --- ordinary piano and voice writing
+def to(k, sort, where):   # a tie or a slur, to the next chord k quarters away
+    return f'<Spanner type="{sort}"><{sort}/><next><location><fractions>{int(k * 2)}/8</fractions></location></next></Spanner>' if where else f'<Spanner type="{sort}"><prev><location><fractions>-{int(k * 2)}/8</fractions></location></prev></Spanner>'
+
+
+def beat(p, typ="quarter", dots=0, small=0, stem="", tie=None, slur=None):
+    """tie, slur: (from, to), quarters since the note it comes from and until the one it goes to"""
+    n = note(p).replace("<Note>", "<Note>" + ("<small>1</small>" if small else "") + ("".join(
+        to(k, "Tie", w) for k, w in zip(tie, (0, 1)) if k) if tie else ""))
+    return (f"<Chord>" + (f"<dots>{dots}</dots>" if dots else "") + f"<durationType>{typ}</durationType>" + (f"<small>1</small>" if small else "")
+            + ("".join(to(k, "Slur", w) for k, w in zip(slur, (0, 1)) if k) if slur else "")
+            + (f"<StemDirection>{stem}</StemDirection>" if stem else "") + n + "</Chord>")
+
+
+def skip(n, d): return f"<location><fractions>{n}/{d}</fractions></location>"
+
+
+def rest(typ): return f"<Rest><durationType>{typ}</durationType></Rest>"
+
+
+def triplet(inside): return "<Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes><baseNote>eighth</baseNote><Number><style>Tuplet</style><text>3</text></Number></Tuplet>" + inside + "<endTuplet/>"
+
+
+ordinary = [
+    (beat("G4", tie=(0, 1)) + beat("G4", tie=(1, 0)) + beat("A4", slur=(0, 1)) + beat("A4", slur=(1, 0)),
+     beat("C5", dots=1, tie=(0, 1.5)) + beat("C5", "eighth", tie=(1.5, 0)) + beat("B4", dots=1, slur=(0, 1.5)) + beat("B4", "eighth", slur=(1.5, 0)), notes("C3 G2", "half")),
+    (two(notes("D5 E5 F5 D5"), beat("F4", stem="down") + beat("G4", stem="down") + beat("A4", "half", stem="down")), notes("F4 A4", "half"), notes("F3 A3", "half")),
+    (two(beat("D5", "eighth") + beat("C5", "eighth") + beat("B4") + beat("A4", "half"),
+               beat("B4", "eighth", small=1) + beat("A4", "eighth", small=1) + beat("G4", small=1) + beat("F4", "half", small=1)), notes("G4 B4", "half"), notes("G2 G3", "half")),
+    (notes("E5 C5", "half"), two(notes("G4 A4 B4 C5"), skip(1, 2) + beat("E4") + beat("F4")), two(beat("C3", "half") + beat("E3", "half"), skip(5, 8) + beat("G2", "eighth") + beat("C3"))),
+    (notes("D5 B4", "half"), two(notes("D5 C5", "half"), beat("B4", "whole")), notes("G2 D3", "half")),
+    (notes("C5 G4", "half"), two(triplet(beat("E5", "eighth") + beat("D5", "eighth") + beat("C5", "eighth")) + notes("B4 A4 G4"), notes("G4 F4 E4 D4", "eighth") + beat("C4", "half")), notes("C3 E3", "half")),
+    (REST, notes("Eb6 D6 Eb6 D6"), notes("C4 Bb3 A3 G3")),
+    (notes("F4 E4", "half"), notes("Ab6 G6 F#6 G6"), notes("B3 C4", "half")),
+]
+ordinary[0] = (ordinary[0][0], ordinary[0][1], two(beat("C3", "half", tie=(0, 2)) + beat("C3", "half", tie=(2, 0)), beat("C3", stem="down") + beat("G2") + beat("E2") + beat("C2")))
+out["ms_ties_voices"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                              [staff(1, [b[0] for b in ordinary], 0, "Ordinary things", (2, 4, 6)), staff(2, [b[1] for b in ordinary], 0), staff(3, [b[2] for b in ordinary], 0)])
+
+# --- a hidden staff while the time changes
+def time(n): return f"<TimeSig><sigN>{n}</sigN><sigD>4</sigD></TimeSig>"
+
+
+def bar_of(n): return f"<Rest><durationType>measure</durationType><duration>{n}/4</duration></Rest>"
+
+
+played = [notes("C4 E4 G4 E4")] * 4 + [time(3) + notes("C4 E4 G4")] + [notes("D4 F4 A4")] * 3 + [time(4) + notes("C4 E4 G4 E4")] + [notes("D4 F4 B4 G4")] * 3
+low = [notes("C3 G2", "half")] * 4 + [time(3) + notes("C3 G2 E3")] + [notes("D3 A2 F3")] * 3 + [time(4) + notes("C3 G2", "half")] + [notes("G2 G3", "half")] * 3
+words = [notes("G4 A4 G4 E4")] * 4 + [time(3) + bar_of(3)] + [bar_of(3)] * 3 + [time(4) + notes("G4 A4 G4 E4")] + [notes("F4 A4 B4 G4")] * 3
+out["ms_hidden_time"] = score([part([1], "Voice", "G", HIDE), part([2, 3], "Piano", "GF", brace=2)],
+                              [staff(1, words, 0, "Hidden", (4, 8)), staff(2, played, 0), staff(3, low, 0)],
+                              "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
 
 if __name__ == "__main__":
     for name, text in out.items():

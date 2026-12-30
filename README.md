@@ -66,11 +66,11 @@ and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 
 | Collection | Pieces | Notes | Exactly right | Bars wrong with no mark |
 | --- | ---: | ---: | ---: | ---: |
-| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 93.2% | 3.4% |
-| OpenScore String Quartets | 132 movements | 1.57 million | 98.5% | 0.6% |
-| Mozart piano sonatas | 58 movements | 122,000 | 97.5% | 0.9% |
-| Beethoven string quartets | 70 movements | 278,000 | 99.6% | 0.4% |
-| **All** | **1,609** | **3.46 million** | **96.3%** | **1.6%** |
+| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 93.6% | 2.6% |
+| OpenScore String Quartets | 132 movements | 1.57 million | 98.5% | 0.4% |
+| Mozart piano sonatas | 58 movements | 122,000 | 97.7% | 0.7% |
+| Beethoven string quartets | 70 movements | 278,000 | 99.7% | 0.3% |
+| **All** | **1,609** | **3.46 million** | **96.5%** | **1.2%** |
 
 Measured on 30 December 2026. These PDFs all came from MuseScore 3; Dorico,
 Sibelius, Finale and MuseScore 4 have not been measured yet. "Exactly right" is
@@ -78,7 +78,7 @@ how much of the printed music was read.
 
 The last column matters most: those are mistakes the app does not tell you about.
 Songs are the hardest: in one the app has not been tested on closely, expect about
-3 bars in 100 to be wrong without a mark.
+2 or 3 bars in 100 to be wrong without a mark.
 
 Hairpins are harder: about 70% have the right staff, beginning and end, and a
 wrong one is usually not marked. Dynamics: about 86%.

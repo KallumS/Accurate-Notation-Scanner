@@ -530,6 +530,47 @@ void PageReader::findHeads()
         heads.push_back (h);
         glyphUsed[i] = true;
     }
+
+    // A sign on a high or low note can stand nearer the next staff: it goes
+    // with the head it stands in front of.
+    for (size_t i = 0; i < page.glyphs.size(); ++i)
+    {
+        const auto& g = page.glyphs[i];
+        if (accidentalValue (g.name) == 99 || glyphStaff[i] < 0) continue;
+        const double sp = layout.staves[static_cast<size_t> (glyphStaff[i])].space;
+        int with = -1;
+        double nearest = 3.0 * sp;
+        bool own = false;
+        for (const auto& h : heads)
+        {
+            const double gap = h.x0 - g.box.x1;
+            if (gap < -0.3 * sp || gap > 3.0 * sp || std::abs (h.y - g.origin.y) > 0.25 * sp) continue;
+            own = own || h.staff == glyphStaff[i];
+            if (gap < nearest) { nearest = gap; with = h.staff; }
+        }
+        if (! own && with >= 0) glyphStaff[i] = with;
+    }
+
+    // Small heads that stand over or under ordinary ones in a bar are a second
+    // line there (another verse, an easier version), and its notes take time.
+    for (const auto& sys : layout.systems)
+        for (size_t b = 0; b + 1 < sys.bars.size() + 2; ++b)
+        {
+            const double x0 = b == 0 ? sys.x0 - 1 : sys.bars[b - 1].x1, x1 = b < sys.bars.size() ? sys.bars[b].x0 : sys.x1 + 1;
+            for (int si : sys.staves)
+            {
+                std::vector<Head*> little, ordinary;
+                const auto& staff = layout.staves[static_cast<size_t> (si)];
+                for (auto& h : heads)      // (small ones far off are signs in the words, "viio")
+                    if (h.staff == si && ! (h.small && (h.y < staff.top() - 3 * staff.space || h.y > staff.bottom() + 3 * staff.space)) && h.x0 >= x0 && h.x0 < x1) (h.small ? little : ordinary).push_back (&h);
+                const double sp = layout.staves[static_cast<size_t> (si)].space;
+                const auto beside = std::count_if (little.begin(), little.end(), [&] (const Head* h) {
+                    return std::any_of (ordinary.begin(), ordinary.end(), [&] (const Head* o) { return std::abs (o->x0 - h->x0) < 0.5 * sp; });
+                });
+                if (beside > 0 && beside * 3 >= static_cast<long> (little.size()))
+                    for (auto* h : little) h->small = false;
+            }
+        }
 }
 
 void PageReader::findStems()
@@ -551,6 +592,7 @@ void PageReader::findStems()
         for (size_t h = 0; h < heads.size(); ++h)
         {
             const auto& hd = heads[h];
+            if (hd.kind == HeadKind::Whole || hd.kind == HeadKind::Breve) continue;   // no stem of its own: beside another voice's
             if (std::abs (x - hd.x1) > tol && std::abs (x - hd.x0) > tol) continue;
             if (hd.y < st.y0 - 0.6 * sp || hd.y > st.y1 + 0.6 * sp) continue;
             cand.push_back (static_cast<int> (h));
@@ -1079,11 +1121,26 @@ bool tieEnd (double off, double fit) { return off < 0.75 && ((off > -0.54 && fit
 struct TieShape { bool tie = false, slur = false; };
 TieShape tieShape (double tilt, double offL, double offR, double fitL, double fitR)
 {
+    // (0021: measured again on 20,000 curves between equal notes)
     TieShape t;
+    const bool level = std::abs (tilt) <= 0.06;
     const bool inGap = offL > 0.05 && offL < 0.75 && offR > 0.05 && offR < 0.75 && fitL < 1.3 && fitR < 1.3;
-    t.tie = (std::abs (tilt) <= 0.06 && tieEnd (offL, fitL) && tieEnd (offR, fitR)) || (inGap && std::abs (tilt) < 0.8);
-    auto middle = [] (double off, double fit) { return off > -0.8 && off <= -0.54 && fit > 0.86 && fit < 1.05; };
-    t.slur = ! t.tie && (std::abs (tilt) > 0.25 || (middle (offL, fitL) && middle (offR, fitR)));
+    t.tie = (level && tieEnd (offL, fitL) && tieEnd (offR, fitR)) || (inGap && std::abs (tilt) < 0.8);
+    if (t.tie) return t;
+    if (level)
+    {
+        // A slur's end stands over the middle of its head; one such end is enough.
+        auto middle = [] (double off, double fit) { return off > -0.8 && off <= -0.56 && fit > 0.86 && fit < 1.45; };
+        const bool pastDot = offL >= 0.75 && offL < 1.4 && offR > -0.05 && offR < 0.4 && fitL < 0.87 && fitR < 0.87;
+        if (! pastDot && (middle (offL, fitL) || middle (offR, fitR))) { t.slur = true; return t; }
+        // A tie from a dotted note begins after the dot; one moved away from its
+        // notes by hand or by another voice still ends beside them.
+        const bool beside = fitL < 1.02 && fitR < 1.02 && offL > -0.54 && offL < 0.75 && offR > -0.54 && offR < 0.75
+                            && (offL + offR > -0.55 || (offL < -0.36 && offL > -0.5 && offR < -0.36));
+        t.tie = pastDot || beside;
+        return t;
+    }
+    t.slur = std::abs (tilt) > 0.25 && ! (std::abs (tilt) < 0.8 && (tieEnd (offL, fitL) || tieEnd (offR, fitR)));
     return t;
 }
 
@@ -1166,13 +1223,19 @@ void PageReader::findTies()
             {
                 const auto& A = heads[static_cast<size_t> (a)];
                 const auto& B = heads[static_cast<size_t> (b)];
-                if (A.staff != B.staff || A.line != B.line || B.x0 <= A.x1 - 0.1 * sp || A.small != B.small) continue;
+                if (A.staff != B.staff || A.line != B.line || B.x0 <= A.x1 - 0.1 * sp) continue;
+                if (A.small != B.small)
+                {
+                    // One grace note alone can be tied to its note; from a group of them it is a slur.
+                    if (! A.small || B.x0 - A.x1 > 4.0 * sp) continue;
+                    if (std::any_of (heads.begin(), heads.end(), [&] (const Head& h) { return h.small && h.staff == A.staff && std::abs (h.x0 - A.x0) > 0.7 * sp && std::abs (h.x0 - A.x0) < 3.0 * sp; })) continue;
+                }
                 if (startUsed[static_cast<size_t> (a)] || endUsed[static_cast<size_t> (b)]) continue;
                 // (from a whole note as from any other: engravers do not allow for its width)
                 const double offL = (cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp, offR = (B.x0 - cv.right.x) / sp;
                 const auto shape = tieShape ((cv.right.y - cv.left.y) / sp, offL, offR, fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp);
-                if (shape.slur) continue;
-                if (shape.tie ? sameLineBetween (a, b) : ! nextTo (a, b)) continue;
+                if (shape.slur || (A.small != B.small && ! shape.tie)) continue;
+                if (shape.tie ? sameLineBetween (a, b) && ! nextTo (a, b) : ! nextTo (a, b)) continue;
                 const double cost = fit (a, cv.left.y) + fit (b, cv.right.y)
                                   + std::abs (cv.left.x - A.x1) * 0.3 + std::abs (cv.right.x - B.x0) * 0.3;
                 if (cost < bestCost) { bestCost = cost; bestA = a; bestB = b; bestShaped = shape.tie; }
@@ -2510,6 +2573,25 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 for (size_t i = 0; i < items.size(); ++i)
                     if (items[i].staff == m.staff && items[i].x >= x0 - 0.8 * sp && items[i].x1 <= x1 + 0.8 * sp && ! items[i].small)
                         group.push_back (static_cast<int> (i));
+
+                // Two voices under one bracket: it is the voice's on its side,
+                // when the other, as written, takes the time those notes are squeezed into.
+                const bool above = m.cy < staff.middle();
+                std::vector<int> mine, theirs;
+                bool two = false;
+                for (int a : group)
+                {
+                    const auto& A = items[static_cast<size_t> (a)];
+                    bool upper = A.dir == 1;
+                    if (A.dir == 0) upper = (A.y0 + A.y1) * 0.5 < staff.middle() + 0.5 * sp;
+                    (upper == above ? mine : theirs).push_back (a);
+                    for (int b : group) two = two || (a != b && std::abs (A.x - items[static_cast<size_t> (b)].x) < 0.7 * sp && A.dir * items[static_cast<size_t> (b)].dir == -1);
+                }
+                auto lasts = [&] (const std::vector<int>& of) { Fraction sum; for (int ii : of) sum += itemDuration (items[static_cast<size_t> (ii)]); return sum; };
+                const Fraction unit = lasts (mine) / Fraction (m.actual);
+                int normal = m.normal;
+                if (normal == 0) for (normal = 1; normal * 2 < m.actual;) normal *= 2;
+                if (two && ! mine.empty() && unit.n == 1 && (unit.d & (unit.d - 1)) == 0 && lasts (theirs) == unit * Fraction (normal)) group = mine;
             }
             else
             {
@@ -2770,6 +2852,41 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     if (std::abs (A.x - B.x) < 0.7 * sp) together = true;
                 }
 
+            auto sharesBeam = [&] (int a, int b) {
+                const auto& A = items[static_cast<size_t> (a)];
+                const auto& B = items[static_cast<size_t> (b)];
+                if (A.stem < 0 || B.stem < 0) return false;
+                const auto& la = stems[static_cast<size_t> (A.stem)].levels;
+                const auto& lb = stems[static_cast<size_t> (B.stem)].levels;
+                if (la.empty() || lb.empty()) return false;
+                for (int x : la.front()) for (int y : lb.front()) if (x == y) return true;
+                return false;
+            };
+
+            // Or when, as one, they run over the bar, and by their stems one voice
+            // fills it exactly and the other takes less - unless three or six beamed
+            // alike could be triplets without their number.
+            if (! together)
+            {
+                Fraction all, upper, lower;
+                bool told = true;
+                for (int ii : normals)
+                {
+                    const auto& it = items[static_cast<size_t> (ii)];
+                    all += it.duration;
+                    told = told && ! it.rest && it.dir != 0;
+                    (it.dir == 1 ? upper : lower) += it.duration;
+                }
+                for (size_t i = 0; i < normals.size(); ++i)
+                {
+                    size_t j = i;
+                    while (j + 1 < normals.size() && sharesBeam (normals[j], normals[j + 1]) && items[static_cast<size_t> (normals[j])].type == items[static_cast<size_t> (normals[j + 1])].type) ++j;
+                    told = told && j - i + 1 != 3 && j - i + 1 != 6;
+                    i = j;
+                }
+                together = told && all > length && ((upper == length && lower < length) || (lower == length && upper < length));
+            }
+
             std::vector<std::vector<int>> voices;
             auto measureRestFix = [&] (std::vector<int>& v) {
                 if (v.size() == 1)
@@ -2907,16 +3024,6 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 Fraction sum;
                 for (int ii : v) if (! items[static_cast<size_t> (ii)].grace) sum += items[static_cast<size_t> (ii)].duration;
                 if (sum <= length) continue;
-                auto sharesBeam = [&] (int a, int b) {
-                    const auto& A = items[static_cast<size_t> (a)];
-                    const auto& B = items[static_cast<size_t> (b)];
-                    if (A.stem < 0 || B.stem < 0) return false;
-                    const auto& la = stems[static_cast<size_t> (A.stem)].levels;
-                    const auto& lb = stems[static_cast<size_t> (B.stem)].levels;
-                    if (la.empty() || lb.empty()) return false;
-                    for (int x : la.front()) for (int y : lb.front()) if (x == y) return true;
-                    return false;
-                };
                 std::vector<std::vector<int>> groups;
                 std::vector<int> notes;
                 for (int ii : v) if (! items[static_cast<size_t> (ii)].grace) notes.push_back (ii);
@@ -2991,6 +3098,34 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 };
                 Fraction t;
                 bool firstAnchored = false, firstSeen = false;
+                // A voice whose first notes stand alone, to the right of notes whose
+                // beat is known, begins in the middle of the bar: its beat is counted
+                // back from the first of its notes that lines up.
+                std::optional<Fraction> begins;
+                {
+                    auto known = [&] (const Item& it) -> std::optional<Fraction> {
+                        const double cx = (it.x + it.x1) * 0.5;
+                        for (const auto& c : grid[r]) if (std::abs (c.first - cx) < 0.7 * sp) return c.second;
+                        if (v > 0) for (const auto& c : columns) if (std::abs (c.first - it.x) < 0.6 * sp) return c.second;
+                        return std::nullopt;
+                    };
+                    Fraction before;
+                    double firstX = -1;
+                    for (int ii : voices[v])
+                    {
+                        const auto& it = items[static_cast<size_t> (ii)];
+                        if (it.grace) continue;
+                        if (it.measureRest) break;
+                        const auto beat = known (it);
+                        if (firstX < 0) { if (beat) break; firstX = it.x; }
+                        if (! beat) { before += it.duration; continue; }
+                        Fraction left (-1);
+                        for (const auto& c : grid[r]) if (c.first < firstX - 0.2 * sp && c.second > left) left = c.second;
+                        if (v > 0) for (const auto& c : columns) if (c.first < firstX - 0.8 * sp && c.second > left) left = c.second;
+                        if (*beat > before && left >= Fraction (0) && *beat - before > left) begins = *beat - before;
+                        break;
+                    }
+                }
                 for (int ii : voices[v])
                 {
                     auto& it = items[static_cast<size_t> (ii)];
@@ -3004,6 +3139,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         if (v > 0)
                             for (const auto& c : columns)
                                 if (std::abs (c.first - it.x) < 0.6 * sp) { anchored = true; if (c.second > t) t = c.second; break; }
+                        if (! firstSeen && begins) { t = *begins; anchored = true; }
                         if (! firstSeen) { firstAnchored = anchored; firstSeen = true; }
                     }
                     it.offset = t;
@@ -3108,6 +3244,61 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             }
         }
         st.time = time;
+    }
+
+    // What stands further right on the page sounds later, on whatever staff. Where
+    // the beats say otherwise one of the two is misplaced, though each adds up.
+    for (size_t r = 0; r < ranges.size(); ++r)
+    {
+        std::vector<std::pair<int, int>> here;   // item, its staff in the system
+        for (size_t i = 0; i < items.size(); ++i)
+            if (items[i].bar == static_cast<int> (r) && ! items[i].grace && ! items[i].measureRest && items[i].duration > Fraction (0))
+                if (const auto at = std::find (sys.staves.begin(), sys.staves.end(), items[i].staff); at != sys.staves.end())
+                    here.push_back ({ static_cast<int> (i), static_cast<int> (at - sys.staves.begin()) });
+        // A staff can be relied on when its beats are settled, or when its one
+        // voice fills the bar.
+        auto sure = [&] (int k) {
+            const auto& bar = out.staves[static_cast<size_t> (k)][r];
+            if (settledBars.count ({ k, r }) > 0) return true;
+            Fraction length = startTime[static_cast<size_t> (k)].length();
+            for (size_t q = 0; q <= r; ++q) if (out.staves[static_cast<size_t> (k)][q].time) length = out.staves[static_cast<size_t> (k)][q].time->length();
+            return bar.content == length && std::all_of (here.begin(), here.end(), [&] (const auto& h) { return h.second != k || items[static_cast<size_t> (h.first)].voice == 1; });
+        };
+        struct Clash { int a, b, ka, kb; };
+        std::vector<Clash> clashes;
+        for (const auto& [a, ka] : here)
+            for (const auto& [b, kb] : here)
+            {
+                const auto& A = items[static_cast<size_t> (a)];
+                const auto& B = items[static_cast<size_t> (b)];
+                const double apart = (B.x - A.x) / layout.staves[static_cast<size_t> (A.staff)].space;
+                // Of notes that begin together one can stand aside, by up to two heads.
+                if (apart > 1.6 && (A.offset > B.offset || (A.offset == B.offset && apart > 2.6))) clashes.push_back ({ a, b, ka, kb });
+            }
+        // The staff at odds with the most others is the one to look at.
+        std::map<int, std::vector<Box>> wrong;
+        while (! clashes.empty())
+        {
+            std::map<int, std::set<int>> against;
+            for (const auto& c : clashes) { against[c.ka].insert (c.kb); against[c.kb].insert (c.ka); }
+            auto weight = [&] (int k) { return std::make_tuple (against[k].count (k) > 0, ! sure (k), against[k].size()); };
+            auto worst = weight (against.begin()->first);
+            for (const auto& [k, others] : against) worst = std::max (worst, weight (k));
+            std::set<int> blamed;
+            for (const auto& [k, others] : against) if (weight (k) == worst) blamed.insert (k);
+            for (const auto& c : clashes)
+                for (const auto& [ii, k] : { std::pair (c.a, c.ka), std::pair (c.b, c.kb) })
+                    if (blamed.count (k) > 0)
+                    {
+                        const auto& it = items[static_cast<size_t> (ii)];
+                        auto& at = wrong[k];
+                        if (it.rest && it.glyph >= 0) at.push_back (page.glyphs[static_cast<size_t> (it.glyph)].box);
+                        for (const auto& n : it.notes) at.push_back (n.box);
+                    }
+            clashes.erase (std::remove_if (clashes.begin(), clashes.end(), [&] (const Clash& c) { return blamed.count (c.ka) > 0 || blamed.count (c.kb) > 0; }), clashes.end());
+        }
+        for (const auto& [k, at] : wrong)
+            out.staves[static_cast<size_t> (k)][r].problems.push_back ({ Issue::Warning, "These notes stand in one order on the page and were read in another; check their beats.", at });
     }
 
     for (int k = 0; k < nStaves; ++k)
@@ -3984,6 +4175,13 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             if (is.measureIndex >= 0 && static_cast<size_t> (is.measureIndex) < bars) is.measureIndex = newIndex[static_cast<size_t> (is.measureIndex)];
     }
 
+    // A part whose staves are hidden while the time changes changes with the rest.
+    for (auto& part : parts)
+        for (size_t b = 0; b < part.measures.size(); ++b)
+            if (part.measures[b].notShown && ! part.measures[b].time)
+                for (const auto& other : parts)
+                    if (b < other.measures.size() && ! other.measures[b].notShown && other.measures[b].time) { part.measures[b].time = other.measures[b].time; break; }
+
     // Ties across systems, timings and the bar check, once all bars are in.
     for (size_t p = 0; p < parts.size(); ++p)
     {
@@ -4033,7 +4231,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
     for (auto& part : parts)
         for (int staff = 1; staff <= part.staves; ++staff)
         {
-            struct Ref { Note* note; Fraction at, end; size_t bar; };
+            struct Ref { Note* note; Fraction at, end; size_t bar; int voice; };
             std::vector<Ref> notes;
             Fraction barStart;
             for (size_t b = 0; b < part.measures.size(); ++b)
@@ -4044,7 +4242,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 {
                     if (e.offset + e.duration > longest) longest = e.offset + e.duration;
                     if (e.staff != staff || e.grace || e.rest) continue;
-                    for (auto& n : e.notes) notes.push_back ({ &n, barStart + e.offset, barStart + e.offset + e.duration, b });
+                    for (auto& n : e.notes) notes.push_back ({ &n, barStart + e.offset, barStart + e.offset + e.duration, b, e.voice });
                 }
                 barStart += longest;
             }
@@ -4067,6 +4265,25 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             auto samePitch = [] (const Note& a, const Note& b) {
                 return a.pitch.step == b.pitch.step && a.pitch.octave == b.pitch.octave && a.pitch.alter == b.pitch.alter;
             };
+            // A head that two voices share is tied in the voice that lasts until
+            // the note at the other end, not in both.
+            auto lands = [&] (const Ref& r) {
+                return std::any_of (notes.begin(), notes.end(), [&] (const Ref& o) { return o.at == r.end && o.note->tieStop && samePitch (*o.note, *r.note); });
+            };
+            for (auto& r : notes)
+                if (r.note->tieStart && ! lands (r))
+                    for (const auto& o : notes)
+                        if (&o != &r && o.at == r.at && o.end != r.end && o.note->tieStart && samePitch (*o.note, *r.note) && lands (o)) { r.note->tieStart = false; break; }
+            for (auto& r : notes)
+                if (r.note->tieStop)
+                    for (const auto& o : notes)
+                        if (o.voice != r.voice && o.at == r.at && o.note->tieStop && samePitch (*o.note, *r.note))
+                        {
+                            auto from = [&] (int voice) {
+                                return std::any_of (notes.begin(), notes.end(), [&] (const Ref& q) { return q.end == r.at && q.voice == voice && q.note->tieStart && samePitch (*q.note, *r.note); });
+                            };
+                            if (from (o.voice) && ! from (r.voice)) { r.note->tieStop = false; break; }
+                        }
             for (auto& r : notes)
             {
                 if (! r.note->tieStart || r.note->tieStartDrawn) continue;
@@ -4084,6 +4301,54 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 if (! found) { r.note->tieStop = false; dropped (r, "stop", same); }
             }
         }
+
+    // A tie read at one end only contradicts itself: say so there. A grace note
+    // has no beat of its own, and a tie into another ending has its start elsewhere.
+    for (auto& part : parts)
+    {
+        struct Ref { const Note* note; Fraction at, end; size_t bar; int staff; bool grace; };
+        std::vector<Ref> notes;
+        Fraction barStart;
+        for (size_t b = 0; b < part.measures.size(); ++b)
+        {
+            Fraction longest;
+            for (const auto& e : part.measures[b].events)
+            {
+                if (e.offset + e.duration > longest) longest = e.offset + e.duration;
+                for (const auto& n : e.notes) notes.push_back ({ &n, barStart + e.offset, barStart + e.offset + e.duration, b, e.staff, e.grace });
+            }
+            barStart += longest;
+        }
+        auto sounds = [] (const Pitch& p) { static const int semitone[7] = { 0, 2, 4, 5, 7, 9, 11 }; return p.octave * 12 + semitone[p.step] + p.alter; };
+        for (const auto& r : notes)
+        {
+            if (r.grace) continue;
+            bool start = r.note->tieStart, stop = r.note->tieStop;
+            // The other end is the nearest such note, straight away or after a gap
+            // (notes held one by one into a chord).
+            const Ref* next = nullptr;
+            const Ref* before = nullptr;
+            if (start || stop)
+                for (const auto& o : notes)
+                {
+                    if (o.grace || &o == &r || sounds (o.note->pitch) != sounds (r.note->pitch)) continue;
+                    if (start && o.at >= r.end && (next == nullptr || o.at < next->at || (o.at == next->at && o.note->tieStop))) next = &o;
+                    if (stop && o.end <= r.at && (before == nullptr || o.end > before->end || (o.end == before->end && o.note->tieStart))) before = &o;
+                }
+            if (next != nullptr && next->note->tieStop && next->bar <= r.bar + 1) start = false;
+            if (before != nullptr && before->note->tieStart && before->bar + 1 >= r.bar) stop = false;
+            const Ref* partner = start && next != nullptr && next->at == r.end ? next : stop && before != nullptr && before->end == r.at ? before : nullptr;
+            auto turns = [&] (size_t b) { return b >= part.measures.size() || part.measures[b].left.repeat || part.measures[b].left.ending != Barline::Ending::None || part.measures[b].right.repeat || part.measures[b].right.ending != Barline::Ending::None; };
+            if (start && (turns (r.bar) || turns (r.bar + 1))) start = false;
+            if (stop && (r.bar == 0 || turns (r.bar) || turns (r.bar - 1))) stop = false;
+            if (! start && ! stop) continue;
+            const Ref& at = partner != nullptr ? *partner : r;
+            const auto& places = part.measures[at.bar].places;
+            const auto place = static_cast<size_t> (at.staff - 1) < places.size() ? places[static_cast<size_t> (at.staff - 1)] : PlaceOnPage {};
+            result.issues.push_back ({ Issue::Warning, place.page, place.box, static_cast<int> (at.bar), static_cast<int> (&part - parts.data()),
+                                       "A tie was read at one end only, here or at the note it leads to or comes from. Check it.", { at.note->box } });
+        }
+    }
 
     joinHairpins (parts, result.issues);
 

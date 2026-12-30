@@ -8,25 +8,28 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,349 | 89.00% → **93.20%** | 93.35% | 7.75% → **3.44%** | 5.64% |
-| OpenScore String Quartets | 132 | 91.65% → **98.49%** | 98.53% | 13.51% → **0.56%** | 2.24% |
-| Mozart piano sonatas | 58 | 96.50% → **97.53%** | 97.49% | 1.65% → **0.94%** | 9.75% |
-| Beethoven quartets | 70 | 97.19% → **99.64%** | 99.63% | 5.30% → **0.39%** | 2.40% |
-| **All four** (3.46 million notes) | 1,609 | 91.11% → **96.27%** | | 10.46% → **1.57%** | |
+| OpenScore Lieder | 1,349 | 89.00% → **93.60%** | 93.71% | 7.75% → **2.64%** | 6.16% |
+| OpenScore String Quartets | 132 | 91.65% → **98.52%** | 98.56% | 13.51% → **0.40%** | 2.24% |
+| Mozart piano sonatas | 58 | 96.50% → **97.66%** | 97.63% | 1.65% → **0.68%** | 9.86% |
+| Beethoven quartets | 70 | 97.19% → **99.67%** | 99.66% | 5.30% → **0.30%** | 2.38% |
+| **All four** (3.46 million notes) | 1,609 | 91.11% → **96.46%** | | 10.46% → **1.19%** | |
 
-- **"Passed every check" is not proof:** 179 scores did, and 119 of them were exact.
+- **"Passed every check" is not proof:** 179 scores did, and 128 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
   differently from the original, and they held 45% of all the songs' unmarked wrong
-  bars. In those 71, notes right went from 71.9% to 90.4%, and unmarked wrong bars
-  from 7,223 to 1,452.
-- **What to expect from a song not seen before:** 108 songs were looked at closely
-  in that work. The other 1,241 read 93.5% of notes right, with 3.0% of bars wrong
-  and unmarked (93.2% and 3.1% before it).
+  bars. In those 71, notes right went from 71.9% to 90.7%, and unmarked wrong bars
+  from 7,223 to 1,303.
+- **What to expect from a song not seen before:** 634 songs were kept aside while the
+  rules for ordinary mistakes were made (0021). They read 93.7% of notes right, with 2.3%
+  of bars wrong and unmarked (93.3% and 3.0% before those rules).
+- **Not every difference is a misreading.** Many of the bars counted wrong in songs are read
+  as printed, while the original file gives a rest to the piano's other staff, or writes an
+  ornament out in notes. They are counted as wrong all the same.
 - *Hymne à Vénus* (Holmès) is counted 758 notes too low: `tools/compare.py` loses its
   place among bars that are nearly alike. Bar against bar it reads better than before.
 - 3 songs and 5 quartets could not be compared and are not in the figures. The
   version before could not be compared on 4 and 9, so its totals differ a little.
-- **Hairpins** (0019), on 57 scores kept back while the rules were made: 70.2% of
+- **Hairpins** (0019), on 57 scores kept back while the rules were made: 70.4% of
   2,359 right in part, staff, kind, first and last beat; 11% not read.
   **Dynamics** there: 86.4% of 6,416 right in part, staff and beat.
 - **LilyPond**, 93 short pieces of music21's corpus and random scores: 95.08% →
