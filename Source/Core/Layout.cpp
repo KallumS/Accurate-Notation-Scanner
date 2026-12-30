@@ -1,6 +1,7 @@
 #include "Layout.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 
@@ -88,21 +89,22 @@ std::vector<Staff> findStaves (const PageInk& page, std::vector<int>& lineSegmen
     for (auto& l : horizontalLines (page))
         if (l.x1 - l.x0 >= 30.0) lines.push_back (l);
 
-    std::vector<bool> used (lines.size(), false);
-    std::vector<Staff> staves;
+    // Every five evenly spaced lines, then the tightest first: a line under
+    // the words can fall evenly with lines of the staves around it, and would
+    // take them from their own.
+    struct Five { double gap; int size; std::array<size_t, 5> at; };
+    std::vector<Five> fives;
     for (size_t i = 0; i < lines.size(); ++i)
     {
-        if (used[i]) continue;
         for (size_t k = i + 1; k < lines.size(); ++k)
         {
-            if (used[k]) continue;
             const double gap = lines[k].y - lines[i].y;
             if (gap < 1.5) continue;
             if (gap > 25.0) break;
             if (! alongside (lines[i], lines[k])) continue;
             if (lines[i].thickness > 0.3 * gap || lines[k].thickness > 0.3 * gap) continue;
 
-            size_t found[5] = { i, k, 0, 0, 0 };
+            std::array<size_t, 5> found { i, k, 0, 0, 0 };
             bool ok = true;
             for (int n = 2; n < 5 && ok; ++n)
             {
@@ -111,7 +113,7 @@ std::vector<Staff> findStaves (const PageInk& page, std::vector<int>& lineSegmen
                 for (size_t j = k + 1; j < lines.size(); ++j)
                 {
                     if (lines[j].y > want + gap * 0.15) break;
-                    if (! used[j] && std::abs (lines[j].y - want) <= gap * 0.15
+                    if (std::abs (lines[j].y - want) <= gap * 0.15
                         && alongside (lines[i], lines[j]) && lines[j].thickness <= 0.3 * gap)
                     {
                         found[n] = j;
@@ -135,26 +137,46 @@ std::vector<Staff> findStaves (const PageInk& page, std::vector<int>& lineSegmen
                 return longest < 4.0 * gap && covered < 0.95 * (l.x1 - l.x0);
             };
             if (std::any_of (std::begin (found), std::end (found), [&] (size_t n) { return isLedgers (lines[n]); })) continue;
-
-            Staff s;
-            s.page = page.number;
-            s.x0 = 1e9; s.x1 = -1e9;
-            for (int n = 0; n < 5; ++n)
-            {
-                const auto& l = lines[found[n]];
-                s.lines[n] = l.y;
-                s.x0 = std::min (s.x0, l.x0);
-                s.x1 = std::max (s.x1, l.x1);
-                used[found[n]] = true;
-            }
-            s.space = (s.lines[4] - s.lines[0]) / 4.0;
-            // Only the thin pieces are staff line: a beam can lie right on a line.
-            for (int n = 0; n < 5; ++n)
-                for (int seg : lines[found[n]].parts)
-                    if (page.segments[static_cast<size_t> (seg)].thickness <= 0.3 * s.space) lineSegments.push_back (seg);
-            staves.push_back (s);
-            break;
+            fives.push_back ({ (lines[found[4]].y - lines[i].y) / 4.0, 0, found });
         }
+    }
+    std::stable_sort (fives.begin(), fives.end(), [] (const Five& a, const Five& b) { return a.gap < b.gap; });
+    for (size_t n = 0, first = 0; n < fives.size(); ++n)   // much the same gap: one size of staff
+    {
+        if (fives[n].gap > fives[first].gap * 1.15) { first = n; fives[n].size = fives[n - 1].size + 1; }
+        else if (n > 0) fives[n].size = fives[n - 1].size;
+    }
+    std::stable_sort (fives.begin(), fives.end(), [] (const Five& a, const Five& b) { return a.size != b.size ? a.size < b.size : a.at < b.at; });
+
+    std::vector<bool> used (lines.size(), false);
+    std::vector<Staff> staves;
+    double widest = 0, itsSpace = 0;
+    for (const auto& five : fives)
+    {
+        if (std::any_of (five.at.begin(), five.at.end(), [&] (size_t n) { return used[n]; })) continue;
+        Staff s;
+        s.page = page.number;
+        s.x0 = 1e9; s.x1 = -1e9;
+        for (size_t n = 0; n < 5; ++n)
+        {
+            const auto& l = lines[five.at[n]];
+            s.lines[n] = l.y;
+            s.x0 = std::min (s.x0, l.x0);
+            s.x1 = std::max (s.x1, l.x1);
+        }
+        s.space = (s.lines[4] - s.lines[0]) / 4.0;
+        // Five verses held on, a line under each: short, and further apart
+        // than the lines of any staff here.
+        if (s.space > 1.3 * itsSpace && s.x1 - s.x0 < 0.7 * widest) continue;
+        if (s.x1 - s.x0 > widest) { widest = s.x1 - s.x0; itsSpace = s.space; }
+        // Only the thin pieces are staff line: a beam can lie right on a line.
+        for (size_t n : five.at)
+        {
+            used[n] = true;
+            for (int seg : lines[n].parts)
+                if (page.segments[static_cast<size_t> (seg)].thickness <= 0.3 * s.space) lineSegments.push_back (seg);
+        }
+        staves.push_back (s);
     }
     std::sort (staves.begin(), staves.end(), [] (const Staff& a, const Staff& b) { return a.top() < b.top(); });
     return staves;
@@ -231,10 +253,24 @@ std::vector<BarColumn> columnsFor (const PageInk& page, const std::vector<Staff>
     std::vector<std::vector<BarStroke>> perStaff (sys.staves.size());
     const Staff& first = staves[static_cast<size_t> (sys.staves.front())];
     const Staff& last = staves[static_cast<size_t> (sys.staves.back())];
-    const double sp = first.space;
+    double sp = 0, widest = 0;   // by its full-width staves: an "or..." above can be smaller
+    for (int si : sys.staves)
+    {
+        const auto& st = staves[static_cast<size_t> (si)];
+        if (st.x1 - st.x0 > widest + 1.0) { widest = st.x1 - st.x0; sp = st.space; }
+    }
+
+    // Both between the same two staves.
+    auto sameGap = [&] (double y0, double y1) {
+        for (size_t k = 0; k + 1 < sys.staves.size(); ++k)
+            if (y0 >= staves[static_cast<size_t> (sys.staves[k])].bottom() - 0.3 * sp && y1 <= staves[static_cast<size_t> (sys.staves[k + 1])].top() + 0.3 * sp)
+                return true;
+        return false;
+    };
 
     // Upright strokes, with pieces of one line joined (a barline can be
-    // drawn in parts).
+    // drawn in parts, and is broken off where a word or a dynamic between two
+    // staves crosses it).
     struct Upright { Segment seg; std::vector<int> parts; };
     std::vector<Upright> uprights;
     {
@@ -254,7 +290,7 @@ std::vector<BarColumn> columnsFor (const PageInk& page, const std::vector<Staff>
             {
                 auto& u = uprights.back();
                 if (std::abs (u.seg.a.x - s.a.x) <= 0.15 && std::abs (u.seg.thickness - s.thickness) <= 0.15
-                    && s.minY() <= u.seg.maxY() + 0.5 && s.maxY() > u.seg.maxY())
+                    && (s.minY() <= u.seg.maxY() + 0.5 || sameGap (u.seg.maxY(), s.minY())) && s.maxY() > u.seg.maxY())
                 {
                     u.seg.b.y = s.maxY();
                     u.parts.push_back (i);
@@ -411,43 +447,148 @@ std::vector<BarColumn> columnsFor (const PageInk& page, const std::vector<Staff>
 }
 } // namespace
 
+bool opensWithClef (const PageInk& page, const Staff& s)
+{
+    const double sp = s.space;
+    return std::any_of (page.glyphs.begin(), page.glyphs.end(), [&] (const Glyph& g) {
+        return (g.name.rfind ("gClef", 0) == 0 || g.name.rfind ("fClef", 0) == 0 || g.name.rfind ("cClef", 0) == 0 || g.name.find ("ClefPerc") != std::string::npos)
+            && g.box.x0 > s.x0 - sp && g.box.x0 < s.x0 + 8 * sp && g.origin.y > s.top() - sp && g.origin.y < s.bottom() + sp;
+    });
+}
+
+// A staff printed over some of a system's bars only - an "or..." above the
+// voice - is joined to it by nothing but its place: it lies within the
+// system's width, has no clef of its own, and its barlines and at least one
+// of its ends stand at the system's barlines.
+bool cutawayOf (const PageInk& page, const std::vector<Staff>& staves, const System& small, const System& sys)
+{
+    if (small.staves.size() != 1) return false;
+    const auto& s = staves[static_cast<size_t> (small.staves.front())];
+    const double sp = s.space;
+    if (s.x0 < sys.x0 - 0.5 * sp || s.x1 > sys.x1 + 0.5 * sp || s.x1 - s.x0 > sys.x1 - sys.x0 - 4.0 * sp) return false;
+    if (opensWithClef (page, s)) return false;
+    auto atBarline = [&] (double x) {
+        if (std::abs (x - sys.x0) <= sp) return true;
+        return std::any_of (sys.bars.begin(), sys.bars.end(), [&] (const BarColumn& b) { return x >= b.x0 - sp && x <= b.x1 + sp; });
+    };
+    for (const auto& b : small.bars) if (! atBarline (b.x())) return false;
+    return ! sys.bars.empty() && (atBarline (s.x0) || atBarline (s.x1));
+}
+
+// A voice above a piano with no line drawn down their left: two rows of
+// staves as wide as each other whose barlines all stand at the same places.
+// Two systems one below the other can chance to agree there, so it takes
+// two barlines before the last, and staves that are not alike (the piano's
+// braced, the voice's not).
+bool sameBarlines (const System& a, const System& b)
+{
+    if (a.bars.size() < 3 || a.bars.size() != b.bars.size()) return false;
+    if (a.staves.size() != 1 || b.staves.size() != 2 || b.parts != 1) return false;
+    if (std::abs (a.x0 - b.x0) > 0.3 || std::abs (a.x1 - b.x1) > 0.3) return false;
+    for (size_t i = 0; i < a.bars.size(); ++i)
+        if (std::abs (a.bars[i].x() - b.bars[i].x()) > 0.1) return false;
+    return true;
+}
+
 PageLayout findLayout (const PageInk& page)
 {
     PageLayout out;
     out.staves = findStaves (page, out.staffLineSegments);
+    const auto& staves = out.staves;
+    auto staffAt = [&] (int i) -> const Staff& { return staves[static_cast<size_t> (i)]; };
 
-    for (size_t i = 0; i < out.staves.size(); ++i)
+    // Which staves belong together: each with the nearest above it that it
+    // stands under, when something joins them. (Two systems can stand side
+    // by side: a last verse after the repeat.)
+    std::vector<std::vector<int>> groups;
+    std::vector<size_t> groupOf (staves.size(), 0);
+    for (size_t i = 0; i < staves.size(); ++i)
     {
-        const bool startNew = i == 0 || ! joined (page, out.staves[i - 1], out.staves[i]);
-        if (startNew)
+        int above = -1;
+        for (size_t j = i; j-- > 0 && above < 0;)
+            if (std::min (staves[i].x1, staves[j].x1) - std::max (staves[i].x0, staves[j].x0) > 0 && staves[j].bottom() < staves[i].top())
+                above = static_cast<int> (j);
+        if (above >= 0 && groups[groupOf[static_cast<size_t> (above)]].back() == above && joined (page, staffAt (above), staves[i]))
+            groupOf[i] = groupOf[static_cast<size_t> (above)];
+        else
         {
-            System s;
-            s.page = page.number;
-            out.systems.push_back (s);
+            groupOf[i] = groups.size();
+            groups.emplace_back();
         }
-        auto& sys = out.systems.back();
-        out.staves[i].system = static_cast<int> (out.systems.size() - 1);
-        out.staves[i].indexInSystem = static_cast<int> (sys.staves.size());
-        sys.staves.push_back (static_cast<int> (i));
+        groups[groupOf[i]].push_back (static_cast<int> (i));
     }
 
-    for (auto& sys : out.systems)
-    {
+    auto describe = [&] (const std::vector<int>& members, std::vector<int>& barlines) {
+        System sys;
+        sys.page = page.number;
+        sys.staves = members;
         sys.x0 = 1e9; sys.x1 = -1e9;
-        for (int si : sys.staves)
+        for (int si : members)
         {
-            sys.x0 = std::min (sys.x0, out.staves[static_cast<size_t> (si)].x0);
-            sys.x1 = std::max (sys.x1, out.staves[static_cast<size_t> (si)].x1);
+            sys.x0 = std::min (sys.x0, staffAt (si).x0);
+            sys.x1 = std::max (sys.x1, staffAt (si).x1);
         }
         int part = 0;
-        for (size_t k = 0; k < sys.staves.size(); ++k)
+        for (size_t k = 0; k < members.size(); ++k)
         {
-            if (k > 0 && ! braced (page, out.staves[static_cast<size_t> (sys.staves[k - 1])], out.staves[static_cast<size_t> (sys.staves[k])]))
-                ++part;
+            if (k > 0 && ! braced (page, staffAt (members[k - 1]), staffAt (members[k]))) ++part;
             sys.partOfStaff.push_back (part);
         }
         sys.parts = part + 1;
-        sys.bars = columnsFor (page, out.staves, sys, out.barlineSegments);
+        for (int si : members)
+            sys.cutaway.push_back (staffAt (si).x1 - staffAt (si).x0 < sys.x1 - sys.x0 - 4.0 * staffAt (si).space && ! opensWithClef (page, staffAt (si)));
+        sys.bars = columnsFor (page, staves, sys, barlines);
+        return sys;
+    };
+
+    std::vector<System> systems;
+    for (const auto& g : groups)
+    {
+        std::vector<int> unused;
+        systems.push_back (describe (g, unused));
+    }
+
+    // Down the page, and across where two stand side by side.
+    auto topOf = [&] (const System& s) { return staffAt (s.staves.front()).top(); };
+    auto bottomOf = [&] (const System& s) { return staffAt (s.staves.back()).bottom(); };
+    for (size_t i = 1; i < systems.size(); ++i)
+        for (size_t k = i; k > 0; --k)
+        {
+            const auto& a = systems[k - 1];
+            const auto& b = systems[k];
+            if (! (b.x1 <= a.x0 && topOf (b) < bottomOf (a) && topOf (a) < bottomOf (b))) break;
+            std::swap (systems[k - 1], systems[k]);
+        }
+
+    // Staves that belong to a system though nothing joins them to it.
+    for (size_t i = 0; i + 1 < systems.size();)
+    {
+        auto& a = systems[i];
+        auto& b = systems[i + 1];
+        const bool above = cutawayOf (page, staves, a, b);
+        bool below = ! above && cutawayOf (page, staves, b, a);
+        // Between two systems it could belong to either: it is the nearer one's.
+        if (below && i + 2 < systems.size() && cutawayOf (page, staves, b, systems[i + 2])
+            && topOf (systems[i + 2]) - bottomOf (b) < topOf (b) - bottomOf (a))
+            below = false;
+        if (! above && ! below && ! sameBarlines (a, b)) { ++i; continue; }
+        auto members = a.staves;
+        members.insert (members.end(), b.staves.begin(), b.staves.end());
+        std::vector<int> unused;
+        a = describe (members, unused);
+        systems.erase (systems.begin() + static_cast<std::ptrdiff_t> (i) + 1);
+    }
+
+    for (auto& sys : systems)
+    {
+        sys = describe (sys.staves, out.barlineSegments);
+        for (size_t k = 0; k < sys.staves.size(); ++k)
+        {
+            auto& st = out.staves[static_cast<size_t> (sys.staves[k])];
+            st.system = static_cast<int> (out.systems.size());
+            st.indexInSystem = static_cast<int> (k);
+        }
+        out.systems.push_back (sys);
     }
     return out;
 }

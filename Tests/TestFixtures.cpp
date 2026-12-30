@@ -112,6 +112,15 @@ TEST ("MuseScore: long dashed lines, ledger lines, bar numbers 8 and 15, tremolo
 TEST ("MuseScore: Kinkel, Op. 10 No. 3 (first and second endings)") { checkFixture ("ms_kinkel_op10no3"); }
 TEST ("MuseScore: an orchestra, transposing parts written transposed") { checkFixture ("ms_orchestra_transposed"); }
 TEST ("MuseScore: the same orchestra written at concert pitch") { checkFixture ("ms_orchestra_concert"); }
+TEST ("MuseScore: Franz, Op. 1 No. 3 (barlines broken off where a word crosses them)") { checkFixture ("ms_franz_lotosblume"); }
+TEST ("MuseScore: an \"or...\" staff, a barline dotted inside a bar, systems side by side") { checkFixture ("ms_or_staff"); }
+TEST ("MuseScore: rolled chords on an upright page") { checkFixture ("ms_rolled"); }
+TEST ("MuseScore: a voice and a piano with no line joining them") { checkFixture ("ms_loose_voice"); }
+TEST ("MuseScore: a rest of five bars drawn as a thick line") { checkFixture ("ms_long_rest"); }
+TEST ("MuseScore: five verses held, whose lines are not a staff") { checkFixture ("ms_held_verses"); }
+TEST ("MuseScore: a small staff under the voice, more grace notes than notes, a natural that is no change of key") { checkFixture ("ms_small_staff"); }
+TEST ("MuseScore: signs of a key told from accidentals of notes") { checkFixture ("ms_key_or_note"); }
+TEST ("MuseScore: a voice that divides onto two staves and joins again") { checkFixture ("ms_voice_divides"); }
 TEST ("LilyPond: Monteverdi madrigal") { checkFixture ("ly_monteverdi_madrigal.3.1"); }
 TEST ("LilyPond: Bach chorale BWV 187.7") { checkFixture ("ly_bach_bwv187.7"); }
 
@@ -131,6 +140,17 @@ std::vector<std::string> endingsOf (const Score& score)
     return out;
 }
 } // namespace
+
+// The "or..." staff stands over bar 6 only and prints no clef or key: that
+// is said there, once, and nowhere else in the score.
+TEST ("an \"or...\" staff is marked where it stands")
+{
+    const auto c = convertPdf (fixture ("ms_or_staff.pdf"));
+    int said = 0;
+    for (const auto& i : c.read.issues)
+        if (i.message.find ("prints no clef") != std::string::npos) { ++said; CHECK_EQ (i.measureIndex, 5); CHECK_EQ (i.part, 0); }
+    CHECK_EQ (said, 1);
+}
 
 // What is printed: single lines throughout and one thin-thick line at the end.
 TEST ("Plain barlines are not read as double ones")

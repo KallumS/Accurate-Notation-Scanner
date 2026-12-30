@@ -250,6 +250,7 @@ struct StaffBar
     bool hasNotes = false;
     bool settled = false;                // its timing was settled for the whole part (0017)
     int multiRest = 0;
+    bool notShown = false;               // the staff is printed over other bars only
     Box box;
     int page = 0;
     std::vector<Problem> problems;
@@ -304,6 +305,7 @@ struct StaffState
 class PageReader
 {
 public:
+    std::vector<double> lyricsUnder (const System& sys) const;
     PageReader (const PageInk& p, const PageLayout& l) : page (p), layout (l) {}
 
     void prepare();
@@ -344,7 +346,6 @@ private:
     void findSlurs (const std::set<int>& tieCurves);
     void findArticulations();
     bool settleTiming (const System& sys, int first, int end, int bar, Fraction length, std::map<int, Fraction>& at) const;
-    std::vector<double> lyricsUnder (const System& sys) const;
     int staffOfMark (const System& sys, const std::vector<double>& lyrics, double y) const;
     struct DynamicRead { int staff = 0; Box box; int bar = 0; Fraction offset; };   // a printed dynamic, and the note it is at
     void readHairpins (const System& sys, const std::function<int (double)>& barOf, const std::vector<DynamicRead>& dynamics,
@@ -463,20 +464,40 @@ void PageReader::findHeads()
     // What full size is on each staff: the font size most of its noteheads
     // have, never more than a staff's standard (four spaces to the em). A
     // score set in a smaller music font throughout (LilyPond's fontSize)
-    // has small notes that are not grace notes.
+    // has small notes that are not grace notes. With a fair share of its
+    // heads at the standard size, the small ones are grace notes, however many;
+    // but not a small line that stands over or under the other, beat for beat,
+    // nor small notes spaced as widely as the others.
     fullSize.assign (layout.staves.size(), 0.0);
     {
         std::vector<std::map<long, int>> sizes (layout.staves.size());
+        struct At { double x; bool standard; };
+        std::vector<std::vector<At>> at (layout.staves.size());
         for (size_t i = 0; i < page.glyphs.size(); ++i)
             if (glyphStaff[i] >= 0 && headKind (page.glyphs[i].name) != HeadKind::None)
-                ++sizes[static_cast<size_t> (glyphStaff[i])][std::lround (page.glyphs[i].size * 4)];
+            {
+                const auto s = static_cast<size_t> (glyphStaff[i]);
+                ++sizes[s][std::lround (page.glyphs[i].size * 4)];
+                at[s].push_back ({ page.glyphs[i].box.x0, page.glyphs[i].size > 0.9 * 4.0 * layout.staves[s].space });
+            }
         for (size_t s = 0; s < layout.staves.size(); ++s)
         {
             const double standard = 4.0 * layout.staves[s].space;
             int most = 0, count = 0;
             long common = 0;
             for (const auto& [size, n] : sizes[s]) { count += n; if (n > most) { most = n; common = size; } }
-            fullSize[s] = count >= 8 ? std::min (standard, common / 4.0) : standard;
+            auto& row = at[s];
+            int small = 0, beside = 0, close = 0;
+            for (const auto& h : row)
+            {
+                if (h.standard) continue;
+                ++small;
+                close += std::any_of (row.begin(), row.end(), [&] (const At& o) { return o.x - h.x > 0.5 * layout.staves[s].space && o.x - h.x < 2.8 * layout.staves[s].space; }) ? 1 : 0;
+                beside += std::any_of (row.begin(), row.end(), [&] (const At& o) { return o.standard && std::abs (o.x - h.x) < 0.5 * layout.staves[s].space; }) ? 1 : 0;
+            }
+            const int ordinary = count - small;
+            const bool graces = ordinary * 5 >= count && beside * 4 < small && close * 2 >= small;
+            fullSize[s] = count >= 8 && ! graces ? std::min (standard, common / 4.0) : standard;
         }
     }
     for (size_t i = 0; i < page.glyphs.size(); ++i)
@@ -1307,6 +1328,9 @@ void PageReader::findArticulations()
 
 struct BarRange { double x0, x1; };
 
+// A long rest's thick bar, in spaces: MuseScore draws it 0.7 thick, a beam is 0.5.
+constexpr double restBarThickness = 0.6;
+
 std::vector<BarRange> barRanges (const System& sys)
 {
     std::vector<BarRange> out;
@@ -1907,7 +1931,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             for (int si : sys.staves)
             {
                 const auto& st = layout.staves[static_cast<size_t> (si)];
-                if (s.thickness > 0.7 * st.space && std::abs ((s.a.y + s.b.y) * 0.5 - st.middle()) < 0.6 * st.space && s.length() > 2 * st.space) return true;
+                if (s.thickness > restBarThickness * st.space && std::abs ((s.a.y + s.b.y) * 0.5 - st.middle()) < 0.6 * st.space && s.length() > 2 * st.space) return true;
             }
         }
         return false;
@@ -2127,12 +2151,26 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             if (items[i].staff == si && barOf (items[i].x) >= 0) staffItems.push_back (static_cast<int> (i));
         std::sort (staffItems.begin(), staffItems.end(), [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });
 
+        // Two voices on one beat share the columns: the ones left over after the
+        // first round (and that are no key signature) stand beyond the other's.
+        auto attach = [&] (int round, int bar) {
         for (int ii : staffItems)
         {
             const auto& it = items[static_cast<size_t> (ii)];
-            if (it.rest) continue;
+            if (it.rest || (bar >= 0 && barOf (it.x) != bar)) continue;
             double leftEdge = 1e9;
             for (int h : it.heads) leftEdge = std::min (leftEdge, heads[static_cast<size_t> (h)].x0);
+            if (round == 1)
+            {
+                const double own = leftEdge;
+                for (int jj : staffItems)   // the other voice's notes, when these are pushed to the right of them
+                    if (jj != ii)
+                        for (int h : items[static_cast<size_t> (jj)].heads)
+                            if (const double x = heads[static_cast<size_t> (h)].x0; x < own && own - x < 1.9 * sp) leftEdge = std::min (leftEdge, x);
+                for (const auto& a : accs)
+                    if (a.attached && a.head >= 0 && std::abs (heads[static_cast<size_t> (a.head)].x0 - own) < 1.3 * sp) leftEdge = std::min (leftEdge, a.x0);
+                if (leftEdge == own) continue;
+            }
             // accidentals of this chord stand in columns to its left, each close to the next
             double frontier = leftEdge;
             for (int pass = 0; pass < 6; ++pass)
@@ -2142,8 +2180,20 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 for (auto& a : accs)
                 {
                     if (a.attached) continue;
-                    if (a.x1 > frontier + 0.3 * sp) continue;
-                    if (frontier - a.x1 > (pass == 0 ? 1.2 : 0.7) * sp) continue;
+                    // Close to the chord's left side; or to its own head, over or
+                    // under one that stands pushed to the left.
+                    bool byItsHead = false;
+                    if (pass == 0)
+                        for (int h : it.heads)
+                        {
+                            const double gap = heads[static_cast<size_t> (h)].x0 - a.x1;
+                            byItsHead = byItsHead || (heads[static_cast<size_t> (h)].line == a.line && gap > -0.3 * sp && gap < 1.0 * sp);
+                        }
+                    if (! byItsHead)
+                    {
+                        if (a.x1 > frontier + 0.3 * sp) continue;
+                        if (frontier - a.x1 > (pass == 0 ? 1.2 : 0.7) * sp) continue;
+                    }
                     int match = -1;
                     for (int h : it.heads)
                     {
@@ -2162,10 +2212,14 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 frontier = newFrontier;
             }
         }
+        };
+        attach (0, -1);
 
         // Group the loose accidentals of each bar's opening into a key signature.
         std::vector<int> barKey (ranges.size(), 99);
         std::vector<double> keyX (ranges.size(), -1);
+        int keyBefore = st.key;
+        std::set<size_t> shared;
         for (size_t r = 0; r < ranges.size(); ++r)
         {
             double firstItem = ranges[r].x1;
@@ -2174,13 +2228,52 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             std::vector<Acc*> run;
             for (auto& a : accs)
                 if (! a.attached && a.x0 >= ranges[r].x0 - 0.5 * sp && a.x1 <= firstItem + 0.1 * sp) run.push_back (&a);
-            if (run.empty()) continue;
-            const Clef c = clefAt (run.front()->x0);
+            std::vector<Acc*> all;
+            for (auto& a : accs)
+                if (a.x0 >= ranges[r].x0 - 0.5 * sp && a.x1 <= firstItem + 0.1 * sp) all.push_back (&a);
+            // The signs of a key begin at the same place on every staff.
+            auto onEveryStaff = [&] {
+                int others = 0, same = 0;
+                for (int o : sys.staves)
+                {
+                    if (o == si) continue;
+                    ++others;
+                    for (size_t g = 0; g < page.glyphs.size(); ++g)
+                        if (glyphStaff[g] == o && accidentalValue (page.glyphs[g].name) != 99 && std::abs (page.glyphs[g].box.x0 - all.front()->x0) < 0.3 * sp) { ++same; break; }
+                }
+                return others > 0 && same == others;
+            };
+            if (run.empty() && (all.size() < 2 || ! onEveryStaff())) continue;
+            const Clef c = clefAt (all.front()->x0);
             const int base = bottomLineDiatonic (c);
-            int naturals = 0, sharps = 0, flats = 0;
-            bool orderOk = true;
             static const int sharpOrder[7] = { 3, 0, 4, 1, 5, 2, 6 };
             static const int flatOrder[7] = { 6, 2, 5, 1, 4, 0, 3 };
+            // Naturals of a cancelled key can stand level with notes of the first
+            // chord and be taken for those notes' own. If together with those left
+            // over they spell the old key, sign by sign, they are the key's.
+            {
+                const auto* order = keyBefore > 0 ? sharpOrder : flatOrder;
+                bool spells = all.size() > run.size() && static_cast<int> (all.size()) == std::abs (keyBefore) && all.size() <= 7;
+                for (size_t k = 0; spells && k < all.size(); ++k)
+                    spells = all[k]->value == 0 && ((base + all[k]->line) % 7 + 7) % 7 == order[k];
+                if (spells)
+                {
+                    for (auto* a : all) { a->attached = false; a->head = -1; }
+                    run = all;
+                }
+            }
+            if (run.empty()) continue;
+            // The signs of a key are packed together; one that stands apart
+            // after them belongs to a note.
+            for (size_t k = 1; k < run.size(); ++k)
+                if (run[k]->x0 - run[k - 1]->x1 > 0.8 * sp) { run.resize (k); break; }
+            int naturals = 0, sharps = 0, flats = 0;
+            bool orderOk = true;
+            // A single sign close against a note's own accidental is another
+            // voice's, not a key of one sharp or flat.
+            if (run.size() == 1)
+                for (const auto& a : accs)
+                    if (a.attached && a.x0 > run.front()->x0 && a.x0 - run.front()->x1 < 0.7 * sp) orderOk = false;
             for (auto* a : run)
             {
                 const int letter = ((base + a->line) % 7 + 7) % 7;
@@ -2188,6 +2281,20 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 if (a->value == 1) { if (flats > 0 || sharps >= 7 || sharpOrder[sharps] != letter) orderOk = false; ++sharps; }
                 else if (a->value == -1) { if (sharps > 0 || flats >= 7 || flatOrder[flats] != letter) orderOk = false; ++flats; }
                 else orderOk = false;
+            }
+            // A key that is cancelled prints a natural for each of its sharps or
+            // flats, in their order.
+            if (sharps + flats == 0)
+            {
+                if (naturals != std::abs (keyBefore) || naturals > 7) orderOk = false;
+                for (int k = 0; orderOk && k < naturals; ++k)
+                    if (((base + run[static_cast<size_t> (k)]->line) % 7 + 7) % 7 != (keyBefore > 0 ? sharpOrder[k] : flatOrder[k])) orderOk = false;
+            }
+            if (! orderOk && shared.insert (r).second)
+            {
+                attach (1, static_cast<int> (r));
+                --r;   // look at this bar again
+                continue;
             }
             if (! orderOk)
             {
@@ -2199,13 +2306,14 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 }
                 continue;
             }
-            barKey[r] = sharps > 0 ? sharps : -flats;
+            barKey[r] = keyBefore = sharps > 0 ? sharps : -flats;
             keyX[r] = run.front()->x0;
             for (auto* a : run) { a->attached = true; glyphUsed[static_cast<size_t> (a->glyph)] = true; }
-            (void) naturals;
         }
-        // A system that opens with no key signature is in C (or A minor).
-        if (! ranges.empty() && barKey[0] == 99) barKey[0] = 0;
+        attach (1, -1);
+        // A system that opens with no key signature is in C (or A minor); one
+        // that opens without even a clef goes on as it was.
+        if (! ranges.empty() && barKey[0] == 99) barKey[0] = openingClef ? 0 : st.key;
         for (size_t r = 0; r < ranges.size(); ++r)
             if (barKey[r] != 99) bars[r].key = barKey[r];
 
@@ -2579,7 +2687,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 glyphUsed[i] = true;
             }
             for (const auto& s : page.segments)
-                if (s.horizontal (0.01) && s.thickness > 0.7 * sp && s.length() > 2 * sp && std::abs ((s.a.y + s.b.y) * 0.5 - staff.middle()) < 0.6 * sp
+                if (s.horizontal (0.01) && s.thickness > restBarThickness * sp && s.length() > 2 * sp && std::abs ((s.a.y + s.b.y) * 0.5 - staff.middle()) < 0.6 * sp
                     && s.minX() >= ranges[r].x0 && s.maxX() <= ranges[r].x1)
                     bar.multiRest = 1;
             if (bar.multiRest)
@@ -2587,7 +2695,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 // the H-bar's extent: its number stands centred just above the staff
                 double hx0 = ranges[r].x0, hx1 = ranges[r].x1;
                 for (const auto& sgm : page.segments)
-                    if (sgm.horizontal (0.01) && sgm.thickness > 0.7 * sp && sgm.length() > 2 * sp && std::abs ((sgm.a.y + sgm.b.y) * 0.5 - staff.middle()) < 0.6 * sp
+                    if (sgm.horizontal (0.01) && sgm.thickness > restBarThickness * sp && sgm.length() > 2 * sp && std::abs ((sgm.a.y + sgm.b.y) * 0.5 - staff.middle()) < 0.6 * sp
                         && sgm.minX() >= ranges[r].x0 && sgm.maxX() <= ranges[r].x1) { hx0 = sgm.minX(); hx1 = sgm.maxX(); }
                 std::string number;
                 std::vector<std::pair<double, int>> ds;
@@ -2615,8 +2723,15 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 bar.hasNotes = true;
                 continue;
             }
+            if (sys.cutaway[static_cast<size_t> (k)] && (staff.x1 < ranges[r].x0 + sp || staff.x0 > ranges[r].x1 - sp))
+            {
+                bar.notShown = true;
+                continue;
+            }
             if (list.empty()) continue;
             bar.hasNotes = true;
+            if (sys.cutaway[static_cast<size_t> (k)])
+                bar.problems.push_back ({ Issue::Warning, "This extra staff prints no clef or key signature of its own; it was read with those of the staff beside it." });
 
             if (std::getenv ("ANS_DEBUG_ITEMS") != nullptr)
             {
@@ -3074,7 +3189,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
 struct SystemPart
 {
     int staves = 1;
+    bool cutaway = false;       // printed over a few bars only
+    bool small = false;         // on smaller staves than others of the system
     std::vector<int> clefs;     // per staff: 0 G, 1 F, 2 C, 3 other, -1 none
+    std::vector<bool> sung;     // per staff: words under it
     std::string name;           // the label left of it, full or abbreviated
     std::vector<std::string> aliases;   // every label it has been seen with
 };
@@ -3103,12 +3221,27 @@ bool sameName (const std::string& a, const std::string& b)
     return k == shortOne.size();
 }
 
-double matchCost (const SystemPart& a, const SystemPart& b)
+double matchCost (const SystemPart& here, const SystemPart& known)
 {
-    if (a.staves != b.staves) return 50.0;
-    double c = 0.0;
+    const auto &a = here, &b = known;
+    double c = (a.cutaway != b.cutaway ? 1.0 : 0.0) + (a.small != b.small ? 1.0 : 0.0);
+    if (a.staves != b.staves)
+    {
+        // A voice that divides: its one staff becomes two alike, braced, and
+        // one again after. A piano never does (its clefs differ), nor does a
+        // guitar when a singer joins it. One line of a divided voice may have
+        // few words or none, and a singer may rest for a whole system.
+        if (a.staves + b.staves != 3) return 50.0;
+        auto anySung = [] (const SystemPart& p) { return std::find (p.sung.begin(), p.sung.end(), true) != p.sung.end(); };
+        const bool allAlike = std::adjacent_find (known.sung.begin(), known.sung.end(), std::not_equal_to<>()) == known.sung.end();
+        if (! allAlike) return 50.0;   // a singer and a player, braced
+        if (known.staves == 1 ? anySung (here) != anySung (known) : anySung (here) && ! anySung (known)) return 50.0;
+        for (const auto* p : { &a, &b })
+            for (int clef : p->clefs) if (clef < 0 || clef != a.clefs.front()) return 50.0;
+        c += 2.0;
+    }
     for (size_t i = 0; i < a.clefs.size() && i < b.clefs.size(); ++i)
-        if (a.clefs[i] != b.clefs[i]) c += 1.0;   // a clef can change between systems
+        if (a.clefs[i] != b.clefs[i] && a.clefs[i] >= 0 && b.clefs[i] >= 0) c += 1.0;   // a clef can change between systems
     if (! a.name.empty() && ! b.name.empty())
     {
         bool same = sameName (a.name, b.name);
@@ -3122,9 +3255,11 @@ double matchCost (const SystemPart& a, const SystemPart& b)
 std::vector<SystemPart> systemParts (const PageInk& page, const PageLayout& layout, const System& sys)
 {
     std::vector<SystemPart> out;
+    double full = 0;
+    for (int si : sys.staves) full = std::max (full, layout.staves[static_cast<size_t> (si)].space);
     for (size_t k = 0; k < sys.staves.size(); ++k)
     {
-        if (k == 0 || sys.partOfStaff[k] != sys.partOfStaff[k - 1]) out.push_back ({ 0, {}, {}, {} });
+        if (k == 0 || sys.partOfStaff[k] != sys.partOfStaff[k - 1]) { SystemPart fresh; fresh.staves = 0; fresh.cutaway = sys.cutaway[k]; fresh.small = layout.staves[static_cast<size_t> (sys.staves[k])].space < 0.9 * full; out.push_back (fresh); }
         auto& part = out.back();
         ++part.staves;
         const auto& staff = layout.staves[static_cast<size_t> (sys.staves[k])];
@@ -3302,6 +3437,45 @@ static void joinHairpins (std::vector<Part>& parts, std::vector<Issue>& issues)
         }
 }
 
+// The dotted barlines (by where they stand) that do not end a bar: the music
+// between two whole barlines makes one bar of the time signature on some
+// staff, and no staff has a bar's worth in any of the pieces. A new key or time
+// after it begins a bar.
+std::set<double> barlinesInsideBars (const SystemRead& read, const System& sys, TimeSignature time)
+{
+    std::set<double> inside;
+    auto dotted = [&] (double x) {
+        return std::any_of (sys.bars.begin(), sys.bars.end(), [&] (const BarColumn& b) { return b.style == BarStyle::Dashed && std::abs (b.x() - x) < 0.5; });
+    };
+    if (read.staves.empty()) return inside;
+    const auto& top = read.staves.front();
+    for (size_t first = 0; first < top.size();)
+    {
+        if (top[first].time) time = *top[first].time;
+        size_t last = first;
+        while (last + 1 < top.size() && dotted (top[last].box.x1) && ! top[last + 1].time && ! top[last + 1].key) ++last;
+        bool whole = false, full = false;
+        for (const auto& staff : read.staves)
+        {
+            Fraction sum;
+            bool all = true;
+            for (size_t b = first; b <= last; ++b)
+            {
+                const bool barRest = staff[b].events.size() == 1 && staff[b].events.front().measureRest;
+                all = all && staff[b].hasNotes && ! barRest;
+                full = full || (! barRest && staff[b].content >= time.length());
+                sum = sum + staff[b].content;
+            }
+            whole = whole || (all && sum == time.length());
+        }
+        if (last > first && whole && ! full)
+            for (const auto& b : sys.bars)
+                if (b.style == BarStyle::Dashed && b.x() > top[first].box.x0 && b.x() < top[last].box.x1 - 0.5) inside.insert (b.x());
+        first = last + 1;
+    }
+    return inside;
+}
+
 ReadResult readScore (const std::vector<PageInk>& pages)
 {
     ReadResult result;
@@ -3313,7 +3487,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
 
     for (const auto& page : pages)
     {
-        const auto layout = findLayout (page);
+        auto layout = findLayout (page);
         auto verdict = judgePage (page, layout);
         verdict.quarterTurns = page.quarterTurns;
         verdict.width = page.width;
@@ -3379,6 +3553,12 @@ ReadResult readScore (const std::vector<PageInk>& pages)
 
             // This system's parts: how many staves, their clefs, their label.
             std::vector<SystemPart> here = systemParts (page, layout, sys);
+            {
+                const auto words = reader.lyricsUnder (sys);
+                size_t k = 0;
+                for (auto& h : here)
+                    for (int st = 0; st < h.staves; ++st, ++k) h.sung.push_back (words[k] > 0);
+            }
             if (std::getenv ("ANS_DEBUG_PARTS") != nullptr)
             {
                 std::fprintf (stderr, "page %d system %zu:", page.number + 1, s);
@@ -3422,7 +3602,23 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 int inserted = 0;
                 for (auto& [i, j] : path)
                 {
-                    if (j >= 0) { partOf[static_cast<size_t> (i)] = j + inserted; lastMatched = j + inserted; continue; }
+                    if (j >= 0)
+                    {
+                        const int p = j + inserted;
+                        partOf[static_cast<size_t> (i)] = p;
+                        lastMatched = p;
+                        // it divides here for the first time
+                        auto& k = known[static_cast<size_t> (p)];
+                        if (here[static_cast<size_t> (i)].staves > k.staves)
+                        {
+                            k.staves = parts[static_cast<size_t> (p)].staves = here[static_cast<size_t> (i)].staves;
+                            k.clefs = here[static_cast<size_t> (i)].clefs;
+                            k.sung.assign (static_cast<size_t> (k.staves), k.sung.front());   // both are the voice that divides
+                            partState[static_cast<size_t> (p)].resize (static_cast<size_t> (k.staves), partState[static_cast<size_t> (p)].front());
+                            for (auto& st : partState[static_cast<size_t> (p)]) if (&st != &partState[static_cast<size_t> (p)].front()) { st.openTies.clear(); st.openSlurTies.clear(); }
+                        }
+                        continue;
+                    }
                     const int at = lastMatched + 1;
                     known.insert (known.begin() + at, here[static_cast<size_t> (i)]);
                     partState.insert (partState.begin() + at, std::vector<StaffState> (static_cast<size_t> (here[static_cast<size_t> (i)].staves)));
@@ -3441,6 +3637,11 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                     partOf[static_cast<size_t> (i)] = at;
                     lastMatched = at;
                     ++inserted;
+                }
+                for (size_t i = 0; i < n; ++i)   // sung once, a singer's
+                {
+                    auto& k = known[static_cast<size_t> (partOf[i])];
+                    for (size_t st = 0; st < k.sung.size() && st < here[i].sung.size(); ++st) k.sung[st] = k.sung[st] || here[i].sung[st];
                 }
                 // a known part remembers every label it is seen with
                 for (size_t i = 0; i < n; ++i)
@@ -3489,6 +3690,30 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 flat.push_back (partState[static_cast<size_t> (partIndex[k])][static_cast<size_t> (staffInPart[k])]);
                 flatIndex.push_back (static_cast<int> (k));
             }
+            // A staff over a few bars only prints no clef or key: it has those of
+            // the staff it stands by.
+            for (size_t k = 0; k < sys.staves.size(); ++k)
+            {
+                if (! sys.cutaway[k]) continue;
+                size_t by = k;
+                for (size_t d = 1; d < sys.staves.size() && by == k; ++d)
+                    for (size_t o : { k + d, k - d })
+                        if (by == k && o < sys.staves.size() && ! sys.cutaway[o]) by = o;
+                flat[k] = flat[by];
+                flat[k].openTies.clear();
+                flat[k].openSlurTies.clear();
+                flat[k].openOctaves = 0;
+            }
+            // Dotted barlines that only divide a bar (15/8 as 6/8 and 9/8): read
+            // the system once with them to see, and then without those.
+            if (std::any_of (sys.bars.begin(), sys.bars.end(), [] (const BarColumn& b) { return b.style == BarStyle::Dashed; }))
+            {
+                auto trial = reader;
+                auto trialState = flat;
+                const auto inside = barlinesInsideBars (trial.readSystem (static_cast<int> (s), trialState, flatIndex), sys, flat.front().time);
+                auto& columns = layout.systems[s].bars;
+                columns.erase (std::remove_if (columns.begin(), columns.end(), [&] (const BarColumn& b) { return inside.count (b.x()) > 0; }), columns.end());
+            }
             auto read = reader.readSystem (static_cast<int> (s), flat, flatIndex);
             if (std::getenv ("ANS_DEBUG_PARTS") != nullptr)
             {
@@ -3530,6 +3755,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                     const int p = partIndex[k];
                     const int staffNo = staffInPart[k] + 1;
                     auto& m = parts[static_cast<size_t> (p)].measures.back();
+                    if (sb.notShown) { m.notShown = true; continue; }
                     if (sb.key && staffNo == 1) m.key = sb.key;
                     if (sb.time && staffNo == 1) m.time = sb.time;
                     if (sb.multiRest > 0) m.multiRest = std::max (m.multiRest, sb.multiRest);
@@ -3952,6 +4178,14 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                         m.events.push_back (e);
                     }
                     continue;
+                }
+                // a staff of it not printed here: a voice before it divides
+                for (int st = 1; st <= parts[p].staves && ! m.places.empty(); ++st)
+                {
+                    if (std::any_of (m.places.begin(), m.places.end(), [&] (const PlaceOnPage& at) { return at.staff == st; })) continue;
+                    Event e;
+                    e.rest = true; e.measureRest = true; e.type = 0; e.duration = length; e.staff = st;
+                    m.events.push_back (e);
                 }
                 if (! hasEvents)
                 {

@@ -1,0 +1,154 @@
+"""Eight small MuseScore scores for page layouts the reader once got wrong.
+
+    python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
+
+ms_or_staff      an "or..." staff over one bar, a barline dotted inside a bar, two systems side by side
+ms_rolled        so many rolled chords that their wavy lines, set sideways, outnumber the other signs
+ms_loose_voice   a voice over a piano with no line joining them at the left
+ms_long_rest     a rest of several bars, drawn as a thick line
+ms_held_verses   five verses held under long notes: five lines, evenly spaced, that are not a staff
+ms_small_staff   an easier line on a small staff under the voice; more grace notes than notes; a
+                 natural over a note pushed to the left of its chord, which is not a change of key
+ms_key_or_note   accidentals beside a key signature that are not part of it: a flat after three flats,
+                 naturals of a cancelled key level with the first chord, two voices on one beat
+ms_voice_divides one staff that becomes two, braced, and one again
+"""
+import os
+import sys
+
+TPC = {"C": 14, "D": 16, "E": 18, "F": 13, "G": 15, "A": 17, "B": 19}
+SEMI = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def note(p):
+    sharp = p.count("#") - p.count("b")
+    return f"<Note><pitch>{12 * (int(p[-1]) + 1) + SEMI[p[0]] + sharp}</pitch><tpc>{TPC[p[0]] + 7 * sharp}</tpc></Note>"
+
+
+def chord(ps, typ="quarter", roll=0, words=""):
+    a = f"<Arpeggio><subtype>0</subtype><userLen1>{roll}</userLen1></Arpeggio>" if roll else ""
+    return f"<Chord><durationType>{typ}</durationType>" + words + "".join(note(p) for p in ps.split("+")) + a + "</Chord>"
+
+
+def grace(p): return f"<Chord><durationType>eighth</durationType><acciaccatura/>{note(p)}</Chord>"
+
+
+def notes(s, typ="quarter"): return "".join(chord(p, typ) for p in s.split())
+
+
+REST = "<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>"
+DOTTED = "<BarLine><subtype>dotted</subtype></BarLine>"
+
+
+def staff(n, bars, key, title="", breaks=(), after={}):
+    """bars: the inside of each bar; breaks: bars that end a line; after: a frame after that bar"""
+    s = f'<Staff id="{n}">'
+    if n == 1:
+        s += f"<VBox><height>10</height><Text><style>Title</style><text>{title}</text></Text></VBox>"
+    for k, b in enumerate(bars, 1):
+        s += "<Measure>" + ("<LayoutBreak><subtype>line</subtype></LayoutBreak>" if n == 1 and k in breaks else "") + "<voice>"
+        if k == 1:
+            s += (f"<KeySig><accidental>{key}</accidental></KeySig>" if key else "") + "<TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>"
+        s += b + "</voice></Measure>" + (after.get(k, "") if n == 1 else "")
+    return s + "</Staff>"
+
+
+def part(ids, name, clefs, flags="", brace=0):
+    s = "<Part>"
+    for k, (i, c) in enumerate(zip(ids, clefs)):
+        s += f'<Staff id="{i}"><StaffType group="pitched"><name>stdNormal</name></StaffType>' + (f"<defaultClef>{c}</defaultClef>" if c != "G" else "")
+        s += (f'<bracket type="1" span="{brace}" col="0"/><barLineSpan>1</barLineSpan>' if brace and k == 0 else "") + flags + "</Staff>"
+    s += f"<trackName>{name}</trackName><Instrument><longName>{name}</longName><trackName>{name}</trackName>"
+    return s + "".join(f'<clef staff="{k}">{c}</clef>' for k, c in enumerate(clefs, 1) if c != "G") + '<Channel><program value="0"/></Channel></Instrument></Part>'
+
+
+def score(parts, staves, style="", space=1.76389):
+    return (f'<?xml version="1.0" encoding="UTF-8"?><museScore version="3.02"><Score><Division>480</Division><Style><Spatium>{space}</Spatium>'
+            f"<lastSystemFillLimit>0</lastSystemFillLimit>{style}</Style>" + "".join(parts) + "".join(staves) + "</Score></museScore>")
+
+
+SMALL = 1.55   # the long rest's line comes out just under 0.7 of a space
+HIDE = "<hideWhenEmpty>1</hideWhenEmpty>"
+out = {}
+
+# --- the "or" staff (G major: its F is sharp though it prints no key), dotted barline, side by side
+voice = [notes("G4 A4 B4 C5"), notes("D5 C5") + DOTTED + notes("B4 A4"), notes("G4 B4 D5 B4"), notes("A4 F#4 G4 A4"),
+         notes("B4 C5 D5 E5"), notes("D5 C5 B4 A4"), notes("G4 F#4 E4 F#4"), notes("G4 G4 A4 A4"),
+         notes("B4 A4 G4 F#4"), notes("G4 A4 B4 G4"), notes("C5 B4 A4 G4"), notes("A4 F#4 D4 G4")]
+upper = [notes("B3+D4 B3+D4", "half"), chord("D4+G4", "half") + DOTTED + chord("C4+F#4", "half")] + [notes("B3+G4 C4+F#4", "half")] * 10
+lower = [notes("G2 D3", "half"), notes("G2", "half") + DOTTED + notes("D3", "half")] + [notes("G2 D3", "half")] * 10
+ossia = [REST] * 5 + [notes("F#5 E5 D5 F#5")] + [REST] * 6
+hbox = "<HBox><width>5</width></HBox>"
+out["ms_or_staff"] = score(
+    [part([1], "Or", "G", HIDE + "<cutaway>1</cutaway>"), part([2], "Voice", "G"), part([3, 4], "Piano", "GF", brace=2)],
+    [staff(1, ossia, 1, "Or", (4, 8), {10: hbox}), staff(2, voice, 1), staff(3, upper, 1), staff(4, lower, 1)],
+    "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
+
+# --- rolled chords
+rolled = "".join(chord("E4+G4+C5+E5", roll=9) for _ in range(4))
+low = "".join(chord("C2+G2+E3+C4", roll=9) for _ in range(4))
+out["ms_rolled"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, [rolled] * 8, 0, "Rolled", (4,)), staff(2, [low] * 8, 0)])
+
+# --- nothing joins the voice to the piano
+out["ms_loose_voice"] = score(
+    [part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+    [staff(1, voice[2:10], 1, "Loose", (4,)), staff(2, upper[2:10], 1), staff(3, lower[2:10], 1)],
+    "<startBarlineMultiple>0</startBarlineMultiple>")
+
+# --- a long rest
+out["ms_long_rest"] = score([part([1], "Flute", "G")], [staff(1, [voice[0], voice[2]] + [REST] * 5 + [voice[3], voice[4]], 1, "Long rest")],
+                            "<createMultiMeasureRests>1</createMultiMeasureRests>", space=SMALL)
+
+# --- five verses held on over two bars
+held = "".join(f"<Lyrics><no>{v}</no><ticks_f>7/4</ticks_f><ticks>3360</ticks><text>Ah</text></Lyrics>" for v in range(5))
+sung = [voice[0], chord("G4", words=held) + notes("A4 B4 A4"), notes("G4 F#4 E4 F#4"), voice[3]] * 2
+out["ms_held_verses"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                              [staff(1, sung, 1, "Held", (4,)), staff(2, upper[2:10], 1), staff(3, lower[2:10], 1)])
+
+# --- a voice that divides
+second = [REST] * 4 + [notes("G4 A4 B4 C5"), notes("B4 A4 G4 F#4"), notes("E4 D4 C4 D4"), notes("D4 D4 F#4 F#4")] + [REST] * 4
+alto = [notes("D4 D4 D4 E4"), notes("F#4 E4 D4 D4")] * 6
+out["ms_voice_divides"] = score(
+    [part([1, 2], "Soprano", "GG", HIDE, brace=2), part([3], "Alto", "G")],
+    [staff(1, [b.replace(DOTTED, "") for b in voice], 1, "Divides", (4, 8)), staff(2, second, 1), staff(3, alto, 1)],
+    "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
+
+# --- the small staff (E-flat major)
+line = [notes("G4 Bb4 Eb5 D5"), notes("C5 Bb4 Ab4 G4"), notes("F4 G4 Ab4 F4"), notes("G4 F4 Eb4 D4")]
+sung = [REST] * 4 + line * 3
+easy = [REST] * 12 + [notes("Eb4 G4 Bb4 Bb4"), notes("Ab4 G4 F4 Eb4"), notes("D4 Eb4 F4 D4"), notes("Eb4 D4 C4 Bb3")]
+easy_bass = [REST] * 8 + [notes("Eb3 G3 Bb3 G3")] * 4 + [REST] * 4
+bells = [grace("A5") + chord("Bb5") + grace("D5") + chord("Eb5") + grace("F#5") + grace("A5") + chord("G5", "half")] * 4
+above = bells + [chord("C5+D5+F#5+A5", "half") * 2] + [notes("Bb4+Eb5+G5 Ab4+D5+F5", "half")] * 11
+below = [notes("Eb3 Bb2", "half")] * 16
+
+
+def small(p): return p.replace("<name>stdNormal</name>", "<name>stdNormal</name><small>1</small>")
+
+
+out["ms_small_staff"] = score(
+    [part([1], "Voice", "G", HIDE), small(part([2], "Easier", "G", HIDE)), part([3, 4], "Piano", "GF", brace=2), small(part([5], "Easier bass", "F", HIDE))],
+    [staff(1, sung, -3, "Small", (4, 8, 12)), staff(2, easy, -3), staff(3, above, -3), staff(4, below, -3), staff(5, easy_bass, -3)],
+    "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
+
+# --- signs of a key, or of a note
+def key_sig(k): return f"<KeySig><accidental>{k}</accidental></KeySig>"
+
+
+def two(a, b): return a + "</voice><voice>" + b
+
+
+top = [notes("G4 Bb4 Eb5 D5"), notes("C5 Bb4 Ab4 G4"), notes("F4 G4 Ab4 F4"), notes("G4 F4 Eb4 D4"),
+       notes("Eb4 G4 Bb4 G4"), notes("F4 Ab4 C5 Ab4"), notes("G4 Bb4 Eb5 Bb4"), notes("Eb4 F4 G4 Eb4"),
+       key_sig(2) + notes("F#4 A4 D5 A4"), notes("E4 G4 B4 G4"), notes("D4 F#4 A4 F#4"), notes("E4 C#4 D4 D4"),
+       key_sig(0) + notes("F4 A4 C5 A4"), notes("E4 G4 C5 G4"), notes("D4 F4 B4 F4"), notes("C4 E4 G4 C4")]
+left = [notes("Eb3 Bb2", "half")] * 4 + [two(notes("E3 E3", "half"), notes("Db3 Db3", "half")), notes("F3 Ab2", "half"),
+        two(chord("G3", "half") + chord("Ab3", "half"), chord("A3", "half") + chord("Bb3", "half")), notes("Eb3 Eb2", "half"),
+        key_sig(2) + notes("D3 A2", "half"), notes("E3 A2", "half"), notes("D3 F#3", "half"), notes("A2 D3", "half"),
+        key_sig(0) + chord("F2+C3+F3", "half") + chord("F2+C3", "half"), notes("C3 E3", "half"), notes("G2 G3", "half"), notes("C3 C2", "half")]
+out["ms_key_or_note"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, top, -3, "Key or note", (4, 10)), staff(2, left, -3)])
+
+if __name__ == "__main__":
+    for name, text in out.items():
+        with open(os.path.join(sys.argv[1], name + ".mscx"), "w", encoding="utf-8") as f:
+            f.write(text)

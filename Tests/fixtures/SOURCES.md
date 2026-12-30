@@ -7,6 +7,8 @@ what the engraver was given, bar by bar (`tools/expected.py truth.musicxml`).
 |---|---|---|---|
 | `ms_*` (except below) | MuseScore 3 | music21's corpus and random scores (`tools/randomscore.py`) | music21 corpus terms / made here |
 | `ms_kinkel_op10no3` | MuseScore 3 | OpenScore Lieder: Johanna Kinkel, Op. 10 No. 3 | CC0 |
+| `ms_franz_lotosblume` | MuseScore 3.6.2 | OpenScore Lieder: Robert Franz, Op. 1 No. 3 | CC0 |
+| `ms_or_staff`, `ms_rolled`, `ms_loose_voice`, `ms_long_rest`, `ms_held_verses`, `ms_key_or_note`, `ms_small_staff`, `ms_voice_divides` | MuseScore 3.6.2 | made here (`tools/layoutscore.py`) | made here |
 | `ly_bach_*`, `ly_monteverdi_*` | LilyPond | music21's corpus, through musicxml2ly | music21 corpus terms |
 | `ly_carcassi_op60no24` | LilyPond | Mutopia Project: Carcassi, Op. 60 No. 24 (no `.notes`: its truth is MIDI; used for endings) | CC BY-SA 3.0, credited on the page |
 | `ms_orchestra_transposed`, `ms_orchestra_concert` | MuseScore 3 | made here (`tools/transposingscore.py`): the same orchestra written transposed and at concert pitch | made here |

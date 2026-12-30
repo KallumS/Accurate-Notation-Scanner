@@ -51,6 +51,7 @@ struct System
     int page = 0;
     std::vector<int> staves;              // indices into PageLayout::staves, top first
     std::vector<int> partOfStaff;         // same order: which part (within the system) each staff is
+    std::vector<bool> cutaway;            // same order: a staff printed over a few bars only, without a clef (an "or...")
     int parts = 0;
     std::vector<BarColumn> bars;          // left to right, not counting the system's opening line
     double x0 = 0, x1 = 0;

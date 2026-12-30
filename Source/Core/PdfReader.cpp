@@ -224,7 +224,9 @@ void recordText (fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix
             {
                 flush();
                 const double angle = std::atan2 (m.b, m.a) * 180.0 / 3.14159265358979;
-                ++reinterpret_cast<Recorder*> (dev)->glyphsFacing[((static_cast<int> (std::lround (-angle / 90.0)) % 4) + 4) % 4];
+                // A rolled chord's wavy line is set on its side on an upright page.
+                if (naming.name.rfind ("wiggle", 0) != 0)
+                    ++reinterpret_cast<Recorder*> (dev)->glyphsFacing[((static_cast<int> (std::lround (-angle / 90.0)) % 4) + 4) % 4];
                 Glyph g;
                 g.name = naming.name;
                 g.origin = { m.e, m.f };
