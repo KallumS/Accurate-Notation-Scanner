@@ -148,6 +148,75 @@ TEST ("Plain barlines are not read as double ones")
     }
 }
 
+namespace
+{
+// Every hairpin of a score: "part.staff < bar:beat-bar:beat", in quarters from
+// the bar's start; an end on a barline is the next bar's start.
+std::vector<std::string> hairpinsOf (const Score& score)
+{
+    std::vector<std::string> out;
+    for (size_t p = 0; p < score.parts.size(); ++p)
+        for (int staff = 1; staff <= score.parts[p].staves; ++staff)
+        {
+            const auto& measures = score.parts[p].measures;
+            std::string open;
+            for (size_t b = 0; b < measures.size(); ++b)
+            {
+                Fraction length;
+                for (const auto& e : measures[b].events) if (! e.grace && e.offset + e.duration > length) length = e.offset + e.duration;
+                for (const auto& d : measures[b].directions)
+                {
+                    if (d.hairpin == 0 || d.staff != staff) continue;
+                    if (! d.hairpinStop) { open = std::to_string (p + 1) + "." + std::to_string (staff) + (d.hairpin > 0 ? " < " : " > ") + std::to_string (b + 1) + ":" + number (d.offset); continue; }
+                    const bool over = ! (d.offset < length);
+                    out.push_back (open + "-" + std::to_string (b + (over ? 2 : 1)) + ":" + (over ? "0" : number (d.offset)));
+                }
+            }
+        }
+    return out;
+}
+
+void sameHairpins (const std::string& name, const std::vector<std::string>& printed)
+{
+    const auto read = hairpinsOf (convertPdf (fixture (name)).read.score);
+    CHECK_EQ (read.size(), printed.size());
+    for (size_t i = 0; i < std::min (read.size(), printed.size()); ++i) CHECK_EQ (read[i], printed[i]);
+}
+} // namespace
+
+// Read off the printed pages by eye. In the choir's staves some stand above the
+// line of words, some just under it; one runs from page 2 to page 3.
+TEST ("Hairpins are read with their staff, beginning and end (MuseScore: choir and piano)")
+{
+    sameHairpins ("ms_beach_prayer_of_a_tired_child.pdf",
+                  { "1.1 > 9:2-10:1", "1.1 > 18:3-19:3",
+                    "2.1 > 9:2-10:1", "2.1 > 18:3-19:3",
+                    "3.1 < 4:2-5:0", "3.1 < 7:3-9:0", "3.1 > 9:2-10:3", "3.1 < 15:2-16:0", "3.1 < 17:0-18:0", "3.1 > 18:2-19:0",
+                    "3.1 < 26:3.5-27:0", "3.1 > 27:3-28:0", "3.1 > 28:0-29:1",
+                    "5.1 > 28:0-30:0",
+                    "5.2 < 5:0-5:1.5", "5.2 > 5:2-6:0", "5.2 < 8:0.5-9:1.5", "5.2 > 9:2.5-10:3.5", "5.2 < 16:2.5-17:3.5", "5.2 > 18:1.5-19:3.5" });
+}
+
+// Bars counted from the pickup, and the bar the repeat splits counted twice.
+// The last (in a bar whose triplet is misread, and marked) is left out here.
+TEST ("Hairpins end on the note they are drawn to (LilyPond)")
+{
+    auto read = hairpinsOf (convertPdf (fixture ("ly_carcassi_op60no24.pdf")).read.score);
+    CHECK_EQ (read.size(), size_t (8));
+    const std::vector<std::string> printed { "1.1 > 4:0-4:0.5", "1.1 > 5:0-5:0.5", "1.1 > 8:1.75-8:2.5", "1.1 > 24:0-24:0.5", "1.1 > 25:0-25:0.5",
+                                             "1.1 < 37:0.25-37:1.5", "1.1 > 37:2-37:2.5" };
+    for (size_t i = 0; i < std::min (read.size(), printed.size()); ++i) CHECK_EQ (read[i], printed[i]);
+}
+
+// In bars 3, 4, 5 and 6 of the voice.
+TEST ("Hairpins printed over one another are marked, not guessed between")
+{
+    int marked = 0;
+    const auto c = convertPdf (fixture ("ms_webern_webern_dormi_jesu_op_16_no_2.pdf"));
+    for (const auto& i : c.read.issues) if (i.message.find ("Two hairpins") == 0) ++marked;
+    CHECK_EQ (marked, 4);
+}
+
 TEST ("First and second endings are read, MuseScore and LilyPond alike")
 {
     // MuseScore: a first and a second ending, both closed, where MuseScore's

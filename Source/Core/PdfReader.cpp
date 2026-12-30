@@ -233,6 +233,7 @@ void recordText (fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix
                 page.glyphs.push_back (std::move (g));
                 continue;
             }
+            page.lilyPond = page.lilyPond || naming.lilyPond;
             if (naming.musicFontUnread)
             {
                 flush();

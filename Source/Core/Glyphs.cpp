@@ -195,6 +195,7 @@ Naming name (const std::string& fontName, unsigned unicode, const std::string& g
                    || contains (font, "lilyjazz") || contains (font, "lilypond");
     if (lily)
     {
+        out.lilyPond = true;
         out.name = fromLilyPond (glyphName);
         return out;
     }

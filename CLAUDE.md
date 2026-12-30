@@ -40,6 +40,8 @@ python3 Tests/test_marks.py                        # the counting itself
 # why a file reads wrong (or open it in the app with Compare on, 0018)
 ANS_DEBUG_ITEMS=1 build-core/notation-scan x.pdf --stdout -q    # every chord and rest per bar
 ANS_DEBUG_TIES=1  build-core/notation-scan x.pdf --stdout -q    # every curve and what it joined
+ANS_DEBUG_HAIRPINS=1 build-core/notation-scan x.pdf --stdout -q # every hairpin found, and how open its ends are
+python3 tools/hairpins.py build-core/notation-scan corpus-out/pdf [--dynamics] [--show 20]   # hairpins and dynamics, which compare.py ignores
 ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar is on the page
 ```
 

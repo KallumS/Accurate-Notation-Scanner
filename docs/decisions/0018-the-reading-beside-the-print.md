@@ -18,7 +18,7 @@ which of its notes was meant.
    accidental, dots and clef come from the Score alone, which the MusicXML is
    also written from (`Reprint.cpp`). A wrong note stands in the wrong place.
 2. **What is not read is not there.** Nothing is copied over from the print to
-   make the two agree: hairpins, words and fingerings are missing on the right
+   make the two agree: words and fingerings are missing on the right
    because they are missing from the MusicXML.
 3. **A warning names its notes** when it is about some of them (`Issue::at`):
    they are ringed and the bar is only tinted. A warning about a sum ("adds up

@@ -130,6 +130,9 @@ struct Direction
     std::string words;
     int octaveShift = 0;           // an 8va line: 1 sounds an octave higher, -1 lower, 2 is 15ma
     bool octaveStop = false;       // where that line ends (Pitch is always what sounds)
+    int hairpin = 0;               // 1 a crescendo's, -1 a diminuendo's (0019)
+    bool hairpinStop = false;      // where it ends
+    bool hairpinCut = false;       // this end is drawn open, as where a line of music breaks it (used while reading)
 };
 
 struct ClefChange

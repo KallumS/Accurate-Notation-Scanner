@@ -344,6 +344,11 @@ private:
     void findSlurs (const std::set<int>& tieCurves);
     void findArticulations();
     bool settleTiming (const System& sys, int first, int end, int bar, Fraction length, std::map<int, Fraction>& at) const;
+    std::vector<double> lyricsUnder (const System& sys) const;
+    int staffOfMark (const System& sys, const std::vector<double>& lyrics, double y) const;
+    struct DynamicRead { int staff = 0; Box box; int bar = 0; Fraction offset; };   // a printed dynamic, and the note it is at
+    void readHairpins (const System& sys, const std::function<int (double)>& barOf, const std::vector<DynamicRead>& dynamics,
+                       const std::vector<double>& lyrics, SystemRead& out) const;
     void readOctaveLines (const System& sys, int k, const std::function<int (double)>& barOf, std::vector<StaffBar>& bars, StaffState& st) const;
 };
 
@@ -1682,6 +1687,195 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
     st.openOctaves = leftOpen;
 }
 
+// Per staff of the system, how far down the words sung to it reach; 0 for a
+// staff without any. Four words or more on one line under a staff are lyrics.
+std::vector<double> PageReader::lyricsUnder (const System& sys) const
+{
+    std::vector<double> out (sys.staves.size(), 0.0);
+    for (size_t k = 0; k < sys.staves.size(); ++k)
+    {
+        const auto& st = layout.staves[static_cast<size_t> (sys.staves[k])];
+        const double end = k + 1 < sys.staves.size() ? layout.staves[static_cast<size_t> (sys.staves[k + 1])].top() : st.bottom() + 7 * st.space;   // the page's foot may come next
+        std::vector<const Text*> words;
+        for (const auto& t : page.texts)
+            if (t.box.cy() > st.bottom() && t.box.cy() < end && t.box.cx() > st.x0 && t.box.cx() < st.x1
+                && std::any_of (t.text.begin(), t.text.end(), [] (char c) { return std::isalpha (static_cast<unsigned char> (c)) != 0; }))
+                words.push_back (&t);
+        for (const auto* t : words)
+            if (std::count_if (words.begin(), words.end(), [&] (const Text* o) { return std::abs (o->box.cy() - t->box.cy()) < 0.6 * st.space; }) >= 4)
+                out[k] = std::max (out[k], t->box.cy());
+    }
+    return out;
+}
+
+// Which staff of the system (its index) a dynamic or a hairpin at height y is
+// for, or -1. Engravers put them under the staff they are for, often half way
+// to the next one or further; over it where words are sung under it.
+int PageReader::staffOfMark (const System& sys, const std::vector<double>& lyrics, double y) const
+{
+    int above = -1, below = -1;
+    for (size_t k = 0; k < sys.staves.size(); ++k)
+    {
+        const auto& st = layout.staves[static_cast<size_t> (sys.staves[k])];
+        if (y >= st.top() && y <= st.bottom()) return static_cast<int> (k);
+        if (st.bottom() < y) above = static_cast<int> (k);
+        else if (below < 0) below = static_cast<int> (k);
+    }
+    auto staff = [&] (int k) -> const Staff& { return layout.staves[static_cast<size_t> (sys.staves[static_cast<size_t> (k)])]; };
+    if (above < 0 || below < 0)
+    {
+        const int k = above < 0 ? below : above;
+        if (k < 0) return -1;
+        const double away = above < 0 ? staff (k).top() - y : y - staff (k).bottom();
+        return away < 14 * staff (k).space ? k : -1;
+    }
+    const double fromAbove = y - staff (above).bottom(), fromBelow = staff (below).top() - y;
+    const bool sungAbove = lyrics[static_cast<size_t> (above)] > 0, sungBelow = lyrics[static_cast<size_t> (below)] > 0;
+    // Just under the words is still theirs; over the next staff is that staff's.
+    if (sungAbove) return y - lyrics[static_cast<size_t> (above)] < 0.6 * fromBelow ? above : below;
+    if (sungBelow) return fromBelow < fromAbove ? below : above;
+    return fromBelow < 0.4 * fromAbove ? below : above;
+}
+
+// Hairpins (0019): two thin strokes that share both their ends' places and
+// open towards one side.
+//
+// One begins at the last note, in any staff of the system, that is not after
+// its left end - or with the dynamic it follows ("p <"), which pushes it to the
+// right of the note both belong to. It ends where the first note after its right
+// end begins, or with the bar; LilyPond's end differently (below).
+void PageReader::readHairpins (const System& sys, const std::function<int (double)>& barOf, const std::vector<DynamicRead>& dynamics,
+                               const std::vector<double>& lyrics, SystemRead& out) const
+{
+    const auto bars = static_cast<size_t> (out.bars);
+    if (bars == 0) return;
+    const double systemSpace = layout.staves[static_cast<size_t> (sys.staves.front())].space;
+
+    // Where each beat of each bar stands, over all the staves.
+    struct Column { double x, right; Fraction at; double dot = -1; };   // dot: the right edge of its dots, on LilyPond's pages
+    std::vector<std::vector<Column>> columns (bars);
+    std::vector<Fraction> length (bars);
+    for (const auto& staff : out.staves)
+        for (size_t b = 0; b < bars; ++b)
+            for (const auto& e : staff[b].events)
+            {
+                if (e.grace) continue;
+                if (e.offset + e.duration > length[b]) length[b] = e.offset + e.duration;
+                if (e.measureRest || e.hidden || e.box.empty()) continue;
+                double dot = -1;
+                if (page.lilyPond && e.dots > 0)   // LilyPond draws hairpins past these too
+                    for (const auto& g : page.glyphs)
+                        if (g.name == "augmentationDot" && g.box.cy() > e.box.y0 - systemSpace && g.box.cy() < e.box.y1 + systemSpace
+                            && g.box.x0 > e.box.x1 && g.box.x0 < e.box.x1 + 1.5 * systemSpace) dot = std::max (dot, g.box.x1);
+                auto& list = columns[b];
+                const auto same = std::find_if (list.begin(), list.end(), [&] (const Column& c) { return c.at == e.offset; });
+                if (same == list.end()) list.push_back ({ e.box.x0, e.box.x1, e.offset, dot });
+                else { same->x = std::min (same->x, e.box.x0); same->right = std::max (same->right, e.box.x1); same->dot = std::max (same->dot, dot); }
+            }
+    for (auto& list : columns) std::sort (list.begin(), list.end(), [] (const Column& a, const Column& b) { return a.at < b.at; });
+
+    struct Hairpin { double x0, x1, y, left, right; };   // y: its middle; left, right: how open each end is
+    std::vector<Hairpin> found;
+    std::vector<const Segment*> strokes;
+    for (const auto& s : page.segments)
+        if (! s.dashed && s.thickness < 0.35 * systemSpace && std::abs (s.dx()) > systemSpace && std::abs (s.dy()) > 0.12 * systemSpace && std::abs (s.dy()) < 0.6 * std::abs (s.dx()))
+            strokes.push_back (&s);
+    std::vector<bool> used (strokes.size(), false);
+    for (size_t i = 0; i < strokes.size(); ++i)
+        for (size_t j = i + 1; j < strokes.size() && ! used[i]; ++j)
+        {
+            const auto& a = *strokes[i];
+            const auto& b = *strokes[j];
+            if (used[j] || std::abs (a.minX() - b.minX()) > 0.3 * systemSpace || std::abs (a.maxX() - b.maxX()) > 0.3 * systemSpace) continue;
+            const double x0 = std::max (a.minX(), b.minX()), x1 = std::min (a.maxX(), b.maxX());
+            const double left = b.yAt (x0) - a.yAt (x0), right = b.yAt (x1) - a.yAt (x1);
+            const double wide = std::max (std::abs (left), std::abs (right)), narrow = std::min (std::abs (left), std::abs (right));
+            if (wide < 0.4 * systemSpace || wide > 5 * systemSpace || wide - narrow < 0.2 * systemSpace) continue;
+            if (narrow > 0.1 * systemSpace && (left > 0) != (right > 0)) continue;   // they cross
+            const double tilt = std::abs ((a.yAt (x1) + b.yAt (x1)) - (a.yAt (x0) + b.yAt (x0))) * 0.5;
+            if (tilt > 0.5 * (wide - narrow) + 0.05 * (x1 - x0)) continue;
+            used[i] = used[j] = true;
+            found.push_back ({ x0, x1, (a.yAt (x0) + b.yAt (x0) + a.yAt (x1) + b.yAt (x1)) * 0.25, std::abs (left), std::abs (right) });
+        }
+    std::sort (found.begin(), found.end(), [] (const Hairpin& a, const Hairpin& b) { return a.x0 < b.x0; });
+
+    auto startAt = [&] (int bar, double x, double sp) {
+        const auto& list = columns[static_cast<size_t> (bar)];
+        Fraction at;
+        if (! list.empty()) at = list.front().at;
+        for (const auto& c : list) if (c.x <= x + 0.9 * sp) at = c.at;
+        return at;
+    };
+
+    std::vector<std::pair<int, double>> placed;   // the staff, and where each ends
+    for (const auto& h : found)
+    {
+        if (std::getenv ("ANS_DEBUG_HAIRPINS") != nullptr)
+            std::fprintf (stderr, "HAIRPIN page %d x %.1f-%.1f y %.1f open %.1f %.1f\n", page.number + 1, h.x0, h.x1, h.y, h.left, h.right);
+        // Its staff: that of a dynamic in line with it, or the nearest.
+        const DynamicRead* before = nullptr;
+        const DynamicRead* beside = nullptr;
+        for (const auto& d : dynamics)
+        {
+            if (std::abs (d.box.cy() - h.y) > 1.5 * systemSpace) continue;
+            if (d.box.x1 <= h.x0 + 0.5 * systemSpace && h.x0 - d.box.x1 < 1.5 * systemSpace) before = &d;
+            else if (d.box.x0 >= h.x1 - 0.5 * systemSpace && d.box.x0 - h.x1 < 1.5 * systemSpace) beside = &d;
+        }
+        int k = before != nullptr ? before->staff : beside != nullptr ? beside->staff : -1;
+        if (k < 0)
+        {
+            const int si = nearestStaff ((h.x0 + h.x1) * 0.5, h.y);
+            if (std::find (sys.staves.begin(), sys.staves.end(), si) == sys.staves.end()) continue;   // another system's
+            k = staffOfMark (sys, lyrics, h.y);
+        }
+        if (k < 0) continue;
+        const auto& staff = layout.staves[static_cast<size_t> (sys.staves[static_cast<size_t> (k)])];
+        const double sp = staff.space;
+        auto& mine = out.staves[static_cast<size_t> (k)];
+
+        int from = barOf (h.x0);
+        if (from < 0) from = h.x0 < mine.front().box.x0 ? 0 : -1;
+        int to = barOf (h.x1 - 0.3 * sp);
+        if (to < 0) to = h.x1 >= mine.back().box.x1 - 0.3 * sp ? static_cast<int> (bars) - 1 : -1;
+        if (from < 0 || to < from) continue;
+
+        Direction d;
+        d.below = h.y > staff.middle();
+        d.hairpin = h.right > h.left ? 1 : -1;
+        if (before != nullptr) { from = before->bar; d.offset = before->offset; }
+        else d.offset = startAt (from, h.x0, sp);
+        Direction stop = d;
+        stop.hairpinStop = true;
+        stop.offset = length[static_cast<size_t> (to)];
+        for (const auto& c : columns[static_cast<size_t> (to)])
+            if (c.x >= h.x1 - 0.2 * sp || (page.lilyPond && (std::abs (c.right - h.x1) < 0.02 * sp || std::abs (c.dot - h.x1) < 0.2 * sp))) { stop.offset = c.at; break; }
+        // LilyPond draws one to the right edge of the note it ends on, and two that
+        // meet ("< >") share the note between them. MuseScore stops short of it.
+        for (const auto& next : found)
+            if (page.lilyPond && std::abs (next.y - h.y) < sp && next.x0 >= h.x1 - 0.1 * sp && next.x0 - h.x1 < 1.5 * sp && barOf (next.x0) == to)
+                stop.offset = startAt (to, next.x0, sp);
+        if (to == from && stop.offset <= d.offset)
+        {
+            mine[static_cast<size_t> (from)].problems.push_back ({ Issue::Warning, "A hairpin here could not be placed over any notes, and was left out.",
+                                                                   { { h.x0, h.y - 0.5 * std::max (h.left, h.right), h.x1, h.y + 0.5 * std::max (h.left, h.right) } } });
+            continue;
+        }
+        // Two over the same notes of one staff: one is another staff's, or a slip in the print.
+        if (std::any_of (placed.begin(), placed.end(), [&] (const auto& p) { return p.first == k && p.second > h.x0 + sp; }))
+        {
+            mine[static_cast<size_t> (from)].problems.push_back ({ Issue::Warning, "Two hairpins stand over the same notes here. The first was kept and the second left out: check which is meant, and for which staff.",
+                                                                   { { h.x0, h.y - 0.5 * std::max (h.left, h.right), h.x1, h.y + 0.5 * std::max (h.left, h.right) } } });
+            continue;
+        }
+        placed.push_back ({ k, h.x1 });
+        // The closed end of a whole hairpin is a point. Drawn open, it is one half of a hairpin.
+        d.hairpinCut = d.hairpin > 0 && h.left > 0.2 * sp;
+        stop.hairpinCut = d.hairpin < 0 && h.right > 0.2 * sp;
+        mine[static_cast<size_t> (from)].directions.push_back (d);
+        mine[static_cast<size_t> (to)].directions.push_back (stop);
+    }
+}
+
 SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& state, const std::vector<int>& stateIndexOfStaff)
 {
     const auto& sys = layout.systems[static_cast<size_t> (systemIndex)];
@@ -2805,6 +2999,12 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
         readOctaveLines (sys, k, barOf, out.staves[static_cast<size_t> (k)], state[static_cast<size_t> (stateIndexOfStaff[static_cast<size_t> (k)])]);
 
     // Dynamics: letters next to each other make one marking.
+    std::vector<DynamicRead> dynamicsRead;
+    const auto lyrics = lyricsUnder (sys);
+    std::vector<int> dynamicStaff (page.glyphs.size(), -1);
+    for (size_t i = 0; i < page.glyphs.size(); ++i)
+        if (! dynamicLetters (page.glyphs[i].name).empty() && std::find (sys.staves.begin(), sys.staves.end(), glyphStaff[i]) != sys.staves.end())
+            dynamicStaff[i] = staffOfMark (sys, lyrics, page.glyphs[i].origin.y - 0.4 * layout.staves[static_cast<size_t> (sys.staves.front())].space);
     for (int k = 0; k < nStaves; ++k)
     {
         const int si = sys.staves[static_cast<size_t> (k)];
@@ -2812,7 +3012,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
         const double sp = staff.space;
         std::vector<int> dyn;
         for (size_t i = 0; i < page.glyphs.size(); ++i)
-            if (glyphStaff[i] == si && ! dynamicLetters (page.glyphs[i].name).empty()) dyn.push_back (static_cast<int> (i));
+            if (dynamicStaff[i] == k) dyn.push_back (static_cast<int> (i));
         std::sort (dyn.begin(), dyn.end(), [&] (int a, int b) { return page.glyphs[static_cast<size_t> (a)].box.x0 < page.glyphs[static_cast<size_t> (b)].box.x0; });
         std::vector<bool> done (dyn.size(), false);
         for (size_t a = 0; a < dyn.size(); ++a)
@@ -2845,8 +3045,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 if (dd < bestD) { bestD = dd; d.offset = e.offset; }
             }
             sb.directions.push_back (d);
+            dynamicsRead.push_back ({ k, box, bar, d.offset });
         }
     }
+    readHairpins (sys, barOf, dynamicsRead, lyrics, out);
 
     // Part names, from text left of the first system's staves.
     out.staffNames.assign (static_cast<size_t> (nStaves), std::string());
@@ -3054,6 +3256,51 @@ std::string partNameFrom (const std::string& s)
     return out;
 }
 } // namespace
+
+// A hairpin broken by the end of a line of music is drawn as two, open where
+// they were cut: a crescendo's second half does not begin at a point, a
+// diminuendo's first half does not end at one. They are made one again. A half
+// without its other half is marked.
+static void joinHairpins (std::vector<Part>& parts, std::vector<Issue>& issues)
+{
+    for (size_t p = 0; p < parts.size(); ++p)
+        for (int staff = 1; staff <= parts[p].staves; ++staff)
+        {
+            auto& measures = parts[p].measures;
+            struct Ref { size_t bar, index; };
+            std::vector<Ref> ends;
+            for (size_t b = 0; b < measures.size(); ++b)
+                for (size_t i = 0; i < measures[b].directions.size(); ++i)
+                    if (measures[b].directions[i].hairpin != 0 && measures[b].directions[i].staff == staff) ends.push_back ({ b, i });
+            auto at = [&] (const Ref& r) -> Direction& { return measures[r.bar].directions[r.index]; };
+            auto topOf = [&] (size_t b) {
+                for (const auto& pl : measures[b].places) if (pl.staff == staff) return std::make_pair (pl.page, pl.box.y0);
+                return std::make_pair (-1, 0.0);
+            };
+            std::vector<Ref> gone;
+            for (size_t i = 0; i + 1 < ends.size(); ++i)
+            {
+                auto& stop = at (ends[i]);
+                auto& start = at (ends[i + 1]);
+                if (! stop.hairpinStop || start.hairpinStop || stop.hairpin != start.hairpin || ! (stop.hairpinCut || start.hairpinCut)) continue;
+                if (ends[i + 1].bar != ends[i].bar + 1 || topOf (ends[i].bar) == topOf (ends[i + 1].bar)) continue;   // not over a line's end
+                stop.hairpinCut = start.hairpinCut = false;
+                gone.push_back (ends[i]);
+                gone.push_back (ends[i + 1]);
+            }
+            for (const auto& r : ends)
+            {
+                if (! at (r).hairpinCut) continue;
+                at (r).hairpinCut = false;
+                PlaceOnPage place;
+                for (const auto& pl : measures[r.bar].places) if (pl.staff == staff) place = pl;
+                issues.push_back ({ Issue::Warning, place.page, place.box, static_cast<int> (r.bar), static_cast<int> (p),
+                                    "A hairpin here looks like half of one that runs over a line break, but its other half was not found. Check where it begins and ends." });
+            }
+            std::sort (gone.begin(), gone.end(), [] (const Ref& a, const Ref& b) { return std::tie (a.bar, a.index) > std::tie (b.bar, b.index); });
+            for (const auto& r : gone) measures[r.bar].directions.erase (measures[r.bar].directions.begin() + static_cast<std::ptrdiff_t> (r.index));
+        }
+}
 
 ReadResult readScore (const std::vector<PageInk>& pages)
 {
@@ -3611,6 +3858,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 if (! found) { r.note->tieStop = false; dropped (r, "stop", same); }
             }
         }
+
+    joinHairpins (parts, result.issues);
 
     // The bar check, and the pickup.
     if (! parts.empty())

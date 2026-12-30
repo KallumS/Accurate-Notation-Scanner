@@ -23,3 +23,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0016](0016-octave-lines-are-followed-or-marked.md) | Octave lines are followed, or marked | Accepted |
 | [0017](0017-timing-settled-over-the-whole-part.md) | Timing is settled over a whole part, or not at all | Accepted |
 | [0018](0018-the-reading-beside-the-print.md) | The reading beside the print; warnings name their notes; no percentages | Accepted |
+| [0019](0019-hairpins-begin-and-end-on-notes.md) | Hairpins begin and end on notes; marks belong to the staff above them | Accepted |

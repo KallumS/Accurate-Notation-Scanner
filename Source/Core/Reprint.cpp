@@ -134,6 +134,8 @@ struct Running
     int octaves = 0;            // under an 8va line: how much lower it is written
     double lastX = 1e9, lastY = -1;
     int lastPage = -1;
+    struct { int type = 0; double x = 0, y = 0; bool cut = false, here = false; } hairpin;   // one still open: type as Direction's
+    double lastRight = 0;       // where the last bar ended
     std::map<std::tuple<int, int>, std::tuple<double, double, int, double>> slurs;   // number, voice -> from
 };
 
@@ -217,6 +219,16 @@ private:
             for (int l : { 3, 5 }) symbol ("augmentationDot", x + in * 1.4 * st.space - 0.2 * st.space, st.y (l), st.space);
     }
 
+    // Closed at its point; open there where a line break cut it.
+    void drawHairpin (const Running& r, double x1, bool cutHere, double sp)
+    {
+        const auto& h = r.hairpin;
+        if (! h.here || x1 <= h.x) return;
+        const double wide = 0.6 * sp, half = 0.3 * sp;
+        const double left = h.type > 0 ? (h.cut ? half : 0) : wide, right = h.type > 0 ? (cutHere ? 0.75 * wide : wide) : (cutHere ? half : 0);
+        for (double side : { -1.0, 1.0 }) line (h.x, h.y + side * left, x1, h.y + side * right, 0.13 * sp);
+    }
+
     // A curve from one note to another, or to the edge of its line of music.
     void tieOrSlur (double x0, double y0, double x1, double y1, bool above, double space, double height)
     {
@@ -247,6 +259,12 @@ private:
                 const Staff st (pl.box);
                 auto& r = run[pl.staff];
                 const bool opens = r.lastPage != pl.page || pl.box.x0 < r.lastX || std::abs (pl.box.y0 - r.lastY) > 0.5;   // a new line of music
+                if (opens && r.hairpin.type != 0)   // over a line break: to the end of one line, on from the start of the next
+                {
+                    drawHairpin (r, r.lastRight, true, st.space);
+                    r.hairpin = { r.hairpin.type, st.box.x0 + 5 * st.space, r.hairpin.y - r.lastY + pl.box.y0, true, pl.page == page };
+                }
+                r.lastRight = pl.box.x1;
                 r.lastPage = pl.page; r.lastX = pl.box.x0; r.lastY = pl.box.y0;
                 drawStaff (m, b, pl, st, r, opens, k == 0, k == 0 ? partBottom : st.bottom(), key, oldKey, barStart, tied);
             }
@@ -374,6 +392,15 @@ private:
         {
             r.clef = clefs[nextClef++]->clef;
             if (here) symbol (clefName (r.clef), st.box.x1 - 2.6 * sp, st.y ((r.clef.line - 1) * 2), 0.7 * sp);
+        }
+        for (const auto& d : m.directions)
+        {
+            if (d.staff != pl.staff || d.hairpin == 0) continue;
+            double x = xAt (m, st, d.offset);
+            if (d.hairpinStop) { drawHairpin (r, x - 0.5 * sp, false, sp); r.hairpin.type = 0; continue; }
+            for (const auto& other : m.directions)   // after a dynamic at the same moment, as printed
+                if (other.staff == d.staff && other.offset == d.offset && other.below == d.below) x += 1.5 * sp * static_cast<double> (other.dynamics.size());
+            r.hairpin = { d.hairpin, x, (d.below ? st.bottom() + 3.8 * sp : st.top() - 3.0 * sp), false, here };
         }
 
         if (here)

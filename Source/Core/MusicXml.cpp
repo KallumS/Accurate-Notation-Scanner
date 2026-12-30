@@ -259,6 +259,9 @@ std::string toMusicXml (const Score& score)
                     if (d.octaveShift != 0)
                         w.empty ("octave-shift", { { "type", d.octaveStop ? "stop" : d.octaveShift > 0 ? "down" : "up" },
                                                    { "size", std::to_string (7 * std::abs (d.octaveShift) + 1) } });
+                    else if (d.hairpin != 0)
+                        w.empty ("wedge", { { "type", d.hairpinStop ? "stop" : d.hairpin > 0 ? "crescendo" : "diminuendo" },
+                                            { "number", std::to_string (d.staff) } });
                     else if (! d.dynamics.empty())
                     {
                         w.open ("dynamics");

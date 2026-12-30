@@ -6,7 +6,7 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
                        │
                        ▼ Reader
         heads ─ stems ─ beams/flags ─ dots ─ accidentals ─▶ chords and rests
-        clefs, key and time signatures, ties, slurs, tuplets, dynamics,
+        clefs, key and time signatures, ties, slurs, tuplets, dynamics, hairpins,
         repeats and first/second endings (voltas)
         voices and onsets (a time grid shared by all staves of a system)
         the check: bars add up, voices fit, ties land, heads on lines

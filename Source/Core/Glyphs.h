@@ -39,6 +39,7 @@ struct Naming
 {
     std::string name;            // the SMuFL name, or "" for ordinary text
     bool musicFontUnread = false; // a music font we recognise but cannot read
+    bool lilyPond = false;          // the font is one of LilyPond's own
 };
 
 // Names one character from what the PDF says about it: its font's name,

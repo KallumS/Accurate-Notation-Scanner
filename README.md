@@ -97,7 +97,7 @@ Notes and chords, rests, dots, ties, slurs, tuplets, grace notes, clefs
 changes, two voices on a staff, grand staves, repeats and first/second
 endings (played as written), two-note tremolos, multi-bar rests,
 pickup bars, pages printed sideways, accents, staccato, tenuto, fermatas and other articulations,
-dynamics, part names, title and composer.
+dynamics, crescendo and diminuendo hairpins, part names, title and composer.
 
 Not yet: lyrics, chord symbols, 8va lines (the bar where one starts is marked),
 single-note tremolos, D.C./D.S. jumps, guitar tablature, cross-staff notes, three or more voices on one
