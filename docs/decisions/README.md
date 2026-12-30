@@ -29,3 +29,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0022](0022-how-high-a-curve-arches.md) | How high a curve arches tells a tie from a slur when its ends do not | Accepted |
 | [0023](0023-whose-rest-and-how-long.md) | Whose a rest is, and how long, is told by the voices around it | Accepted |
 | [0024](0024-the-count-keeps-its-place.md) | The count keeps its place, and the engraver's file is checked against the score | Accepted |
+| [0025](0025-bars-that-change-between-two-times.md) | Bars that change between two time signatures take the one their voices fill | Accepted |

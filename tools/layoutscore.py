@@ -1,4 +1,4 @@
-"""Fourteen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
+"""Fifteen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -24,6 +24,8 @@ ms_rests         a pickup in which the voice rests and another voice is hidden, 
                  that completes it; rests of the piano's upper staff that hang nearer to the lower one
                  (bar 2) and the reverse (bar 3); a rest under a triplet of the other voice (bar 4)
 ms_two_times     a voice in C against a piano in 12/8, whose signature is followed by a C for the singer
+ms_alternating   6/8 9/8 printed once in every staff; the bars then change between them with nothing
+                 printed, over the end of a line too; bar 6 is all rests and must be marked
 """
 import os
 import sys
@@ -279,6 +281,38 @@ left = ["".join(beat(p, dots=1) for p in "C3 G2 C3 G2".split())] * 2 + [whole] +
 out["ms_two_times"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
                             [in_time(staff(1, singer, 0, "Two times"), STRETCHED), in_time(staff(2, right, 0), TWELVE + FOR_SINGER), in_time(staff(3, left, 0), TWELVE + FOR_SINGER)],
                             "<systemHeaderTimeSigDistance>5</systemHeaderTimeSigDistance>")
+
+# --- bars that change between two time signatures printed once
+def eighths(n, shown=0): return f"<TimeSig>{'' if shown else '<visible>0</visible>'}<sigN>{n}</sigN><sigD>8</sigD><showCourtesySig>0</showCourtesySig></TimeSig>"
+
+
+def sign(name, x, y): return f'<Symbol><name>{name}</name><font>Bravura</font><offset x="{x}" y="{y}"/></Symbol>'
+
+
+def dotted(s, typ="quarter"): return "".join(beat(p, typ, dots=1) for p in s.split())
+
+
+def empty(n): return f"<Rest><durationType>measure</durationType><duration>{n}/8</duration></Rest>"
+
+
+NINE = sign("timeSig9", -3, 1) + sign("timeSig8", -3, 3)
+lengths = [6, 9, 6, 9, 6, 6, 9, 9]
+tune = [dotted("G4 E4"), notes("G4 A4 B4 C5 B4 A4 G4 F4 E4", "eighth"), dotted("F4", "half"), empty(9), dotted("A4 G4"), empty(6), dotted("G4 A4 B4"), dotted("C5", "half") + dotted("C5")]
+over = [notes("C5 E5 G5 " * 2, "eighth"), notes("C5 E5 G5 " * 3, "eighth"), two(dotted("D5 B4"), dotted("G4", "half")), notes("D5 F5 A5 " * 3, "eighth"),
+        dotted("C5 E5"), empty(6), two(dotted("E5 D5 C5"), dotted("G4", "half") + dotted("E4")), dotted("E5 D5 C5")]
+under = [dotted("C3", "half"), dotted("C3 G2 C3"), dotted("G2 G3"), dotted("D3 A2 D3"), notes("C3 E3 G3 " * 2, "eighth"), empty(6), dotted("C3 G2 C3"), dotted("C3", "half") + dotted("C3")]
+
+
+def changing(n, bars, title=""):
+    was, inside = 6, []
+    for now, b in zip(lengths, bars):
+        inside.append((eighths(now) if now != was else "") + b)
+        was = now
+    return in_time(staff(n, inside, 0, title, (4,)), eighths(6, 1) + NINE)
+
+
+out["ms_alternating"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                              [changing(1, tune, "Alternating"), changing(2, over), changing(3, under)], "<systemHeaderTimeSigDistance>5</systemHeaderTimeSigDistance>")
 
 if __name__ == "__main__":
     for name, text in out.items():

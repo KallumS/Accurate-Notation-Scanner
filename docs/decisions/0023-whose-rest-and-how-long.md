@@ -23,7 +23,7 @@ is measured against (0024). The others were, and had four causes.
 4. **Two time signatures side by side** (12/8 C, for a singer in C over a piano in 12/8): a part
    has the one its voices add up to, and is checked against that. If they do not say, the bar is
    marked. Where every staff prints both, the bars change from one to the other (6/8 9/8): then this
-   rule is not used, and the bars that do not fit are marked. A part that prints no signature where the others change follows the others.
+   rule is not used (see 0025). A part that prints no signature where the others change follows the others.
 5. **A rest straight under a note of a triplet** is the other voice's, as a note there would be, when
    the triplet is complete without it.
 

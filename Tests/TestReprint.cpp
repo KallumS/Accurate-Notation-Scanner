@@ -56,6 +56,15 @@ TEST ("Redrawn: every notehead stands where it is printed (Webern, Op. 16 No. 2)
 TEST ("Redrawn: every notehead stands where it is printed (Bach, LilyPond)") { sameHeads ("ly_bach_bwv187.7"); }
 TEST ("Redrawn: every notehead stands where it is printed (transposing orchestra)") { sameHeads ("ms_orchestra_transposed"); }
 TEST ("Redrawn: every notehead stands where it is printed (a part in the bass clef, not shown in the first line)") { sameHeads ("ms_rests"); }
+TEST ("Redrawn: two time signatures side by side, once in each of three staves")
+{
+    const auto c = convertPdf (fixture ("ms_alternating.pdf"));
+    int six = 0, nine = 0;
+    for (const auto& s : reprint (c.read.score, 0).symbols) { six += s.name == "timeSig6"; nine += s.name == "timeSig9"; }
+    CHECK_EQ (six, 3);
+    CHECK_EQ (nine, 3);
+    sameHeads ("ms_alternating");
+}
 
 TEST ("A note read a step too high is redrawn a step too high")
 {

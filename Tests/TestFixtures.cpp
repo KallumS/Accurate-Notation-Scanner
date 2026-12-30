@@ -127,6 +127,20 @@ TEST ("MuseScore: the time changes while a staff is hidden") { checkFixture ("ms
 TEST ("MuseScore: ties and slurs moved by hand, told apart by how high they arch") { checkFixture ("ms_moved_curves"); }
 TEST ("MuseScore: rests in a pickup and the bar that completes it, between two staves, under a triplet") { checkFixture ("ms_rests"); }
 TEST ("MuseScore: a voice in C against a piano in 12/8 with both signatures printed") { checkFixture ("ms_two_times"); }
+TEST ("MuseScore: bars that change between 6/8 and 9/8, printed once") { checkFixture ("ms_alternating"); }
+
+// Bar 6 is rests in every staff, so nothing tells its length; every other bar tells.
+TEST ("Bars between two time signatures: only the one that cannot be told is marked, and nothing unprinted is shown as printed")
+{
+    const auto c = convertPdf (fixture ("ms_alternating.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.level != Issue::Info) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 6 }));
+    int shown = 0, hidden = 0;
+    for (const auto& m : c.read.score.parts.front().measures) if (m.time) ++(m.time->printed ? shown : hidden);
+    CHECK_EQ (shown, 1);
+    CHECK_EQ (hidden, 5);   // bars 2, 3, 4, 5 and 7
+}
 TEST ("MuseScore: a curve placed as a tie and as high as a slur, or the reverse, is marked")
 {
     // Bars 1 to 3 hold one such curve each; bar 4 has none (tools/layoutscore.py).

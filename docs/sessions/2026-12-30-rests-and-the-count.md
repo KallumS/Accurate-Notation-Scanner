@@ -23,5 +23,14 @@ decisions 0023 and 0024.
 
 ![Before and after](../rests-before-after.png)
 
-Still open: ties where two voices share a head; notes missing or added where voices cross staves;
-songs that alternate between two time signatures have their other bars marked.
+Still open: ties where two voices share a head; notes missing or added where voices cross staves.
+
+## Afterwards: songs that alternate between two time signatures (0025)
+
+- A search of all the PDFs found nine with two signatures side by side. Only two change between them; the
+  others give equal lengths, or count the same beats two ways (12/8 C), or belong to one part.
+- *Die Hirten*: 26 marked bars -> 7. The Berg quartet's nine short bars are found again.
+- All collections were counted again: one comparable piece changed, for the better. 99 tests pass, three
+  of them new.
+
+Still open: songs in 12/8 C, whose dotted bars are not fitted into C.

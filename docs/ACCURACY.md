@@ -8,16 +8,16 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,349 | 89.68% → **94.16%** | 94.28% | 5.68% → **1.33%** | 6.21% |
+| OpenScore Lieder | 1,349 | 89.68% → **94.16%** | 94.28% | 5.68% → **1.33%** | 6.18% |
 | OpenScore String Quartets | 132 | 91.92% → **98.55%** | 98.59% | 9.38% → **0.32%** | 2.22% |
 | Mozart piano sonatas | 58 | 96.56% → **97.72%** | 97.69% | 1.53% → **0.50%** | 9.87% |
 | Beethoven quartets | 70 | 97.34% → **99.71%** | 99.70% | 3.73% → **0.15%** | 2.29% |
-| **All four** (3.46 million notes) | 1,609 | 91.55% → **96.72%** | | 7.34% → **0.67%** | |
+| **All four** (3.46 million notes) | 1,609 | 91.55% → **96.72%** | | 7.34% → **0.66%** | |
 
 - **The count was mended (0024), so these figures replace earlier ones and are not to be set
   beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
-  96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,532 unmarked bars,
-  is the reader's work on rests (0023).
+  96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,529 unmarked bars,
+  is the reader's work on rests (0023), but for 3 bars from 0025.
 - **"Passed every check" is not proof:** 181 scores did, and 141 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
   differently from the original. In those 71, notes right went from 72.8% to 91.5%, and unmarked

@@ -343,6 +343,7 @@ private:
     void findDots();
     void findTies();
     bool nextTo (int a, int b) const;
+    int lengthFilled (const System& sys, double x0, double x1, Fraction shorter, Fraction longer) const;
     void restsBetweenStaves (const System& sys, const std::vector<TimeSignature>& startTime, const SystemRead& out, int bars);
     bool sameLineBetween (int a, int b) const;
     void findSlurs (const std::set<int>& tieCurves);
@@ -1615,6 +1616,36 @@ Fraction itemDuration (const Item& it)
     return d;
 }
 
+// Which of two lengths a bar has: 1 or 2 when a voice of it lasts exactly that long
+// and none lasts longer, 0 when no voice tells.
+int PageReader::lengthFilled (const System& sys, double x0, double x1, Fraction shorter, Fraction longer) const
+{
+    bool isShort = false, isLong = false, neither = false;
+    for (const int s : sys.staves)
+    {
+        const auto& staff = layout.staves[static_cast<size_t> (s)];
+        std::vector<const Item*> in;
+        for (const auto& it : items)
+            if (it.staff == s && it.x >= x0 && it.x < x1 && ! it.small) in.push_back (&it);
+        if (in.size() == 1 && in.front()->rest) continue;   // a rest for the whole bar, however long
+        Fraction all, voice[2];
+        bool together = false;
+        for (const auto* a : in)
+        {
+            for (const auto* b : in) together = together || (a != b && std::abs (a->x - b->x) < 0.7 * staff.space);
+            all += itemDuration (*a);
+            voice[a->dir != 0 ? a->dir == -1 : (a->y0 + a->y1) * 0.5 > staff.middle() + 0.5 * staff.space] += itemDuration (*a);
+        }
+        for (const auto& lasts : together ? std::vector<Fraction> { voice[0], voice[1] } : std::vector<Fraction> { all })
+        {
+            isShort = isShort || lasts == shorter;
+            isLong = isLong || lasts == longer;
+            neither = neither || (lasts > shorter && lasts != longer);
+        }
+    }
+    return isLong ? 2 : isShort && ! neither ? 1 : 0;
+}
+
 // A rest between the two staves of a part can hang below a voice of the upper
 // or stand above one of the lower, and the nearer staff is not always its own.
 // It goes to the other when both bars then add up, voice by voice, and did not
@@ -2348,6 +2379,14 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 };
                 bool everywhere = true;
                 if (known) for (int j = 0; j < nStaves; ++j) everywhere = everywhere && printsTwo (j);
+                // (12/8 C counts the same beats two ways: every bar is as long.)
+                auto beats = [] (const TimeSignature& t) { return t.beatType >= 8 && t.beats % 3 == 0 ? t.beats / 3 : t.beats; };
+                if (known && known->length() != ts.length() && everywhere && known->alternating.empty()
+                    && ! (beats (*known) == beats (ts) && (known->length() * Fraction (2) == ts.length() * Fraction (3) || ts.length() * Fraction (2) == known->length() * Fraction (3))))
+                {
+                    known->alternating = std::vector<TimeSignature> { *known, ts };
+                    continue;
+                }
                 if (known && known->length() != ts.length() && ! everywhere)
                 {
                     int first = 0, second = 0;
@@ -2371,6 +2410,31 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     else if (first > 0) continue;
                 }
                 known = ts;
+            }
+        }
+
+        // Bars that change between two time signatures printed once: each has the one
+        // its voices fill (0025).
+        {
+            TimeSignature time = st.time;
+            for (size_t r = 0; r < bars.size(); ++r)
+            {
+                const bool here = bars[r].time.has_value();
+                if (here) time = *bars[r].time;
+                if (time.alternating.empty()) continue;
+                const auto both = time.alternating;
+                const bool rising = both[0].length() < both[1].length();
+                const auto& a = both[rising ? 0 : 1];
+                const auto& b = both[rising ? 1 : 0];
+                const int fits = lengthFilled (sys, ranges[r].x0, ranges[r].x1, a.length(), b.length());
+                auto name = [] (const TimeSignature& t) { return std::to_string (t.beats) + "/" + std::to_string (t.beatType); };
+                if (fits == 0)
+                    bars[r].problems.push_back ({ Issue::Warning, "The time changes between " + name (both[0]) + " and " + name (both[1]) + ", and this bar does not show which it has. Check its length." });
+                TimeSignature own = fits == 1 ? a : fits == 2 ? b : time;
+                own.alternating = both;
+                own.printed = here;
+                if (here || ! (own == time)) bars[r].time = own;
+                time = own;
             }
         }
 

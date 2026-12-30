@@ -65,6 +65,10 @@ struct TimeSignature
 {
     int beats = 4, beatType = 4;
     enum Symbol { Numbers, Common, Cut } symbol = Numbers;
+    // Two printed side by side that the bars change between (6/8 9/8), as printed;
+    // this one is the bar's own. Where it changes later the page prints nothing (0025).
+    std::vector<TimeSignature> alternating {};
+    bool printed = true;
     Fraction length() const { return Fraction (beats * 4, beatType); }
     friend bool operator== (const TimeSignature& a, const TimeSignature& b) { return a.beats == b.beats && a.beatType == b.beatType && a.symbol == b.symbol; }
 };

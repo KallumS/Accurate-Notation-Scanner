@@ -303,7 +303,15 @@ private:
                 if (firstStaff && firstPart) out.words.push_back ({ std::to_string (bar + 1), st.box.x0, st.top() - 2.2 * sp, 1.7 * sp });
             }
             if (opens || (m.key && key != oldKey)) x = drawKey (key, opens ? 0 : oldKey, r.clef, st, x);
-            if (m.time) drawTime (*m.time, st, x);
+            if (m.time && m.time->printed)
+            {
+                if (m.time->alternating.empty()) drawTime (*m.time, st, x);
+                for (const auto& t : m.time->alternating)
+                {
+                    drawTime (t, st, x);
+                    x += (1.75 * static_cast<double> (std::max (std::to_string (t.beats).size(), std::to_string (t.beatType).size())) + 0.5) * sp;
+                }
+            }
             if (m.multiRest > 0)
             {
                 line (st.box.x0 + 2 * sp, st.y (4), st.box.x1 - 2 * sp, st.y (4), sp);

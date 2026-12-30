@@ -211,6 +211,7 @@ std::string toMusicXml (const Score& score)
                     xml::Writer::Attributes ta;
                     if (m.time->symbol == TimeSignature::Common) ta.push_back ({ "symbol", "common" });
                     if (m.time->symbol == TimeSignature::Cut) ta.push_back ({ "symbol", "cut" });
+                    if (! m.time->printed) ta.push_back ({ "print-object", "no" });
                     w.open ("time", ta);
                     w.leaf ("beats", m.time->beats);
                     w.leaf ("beat-type", m.time->beatType);
