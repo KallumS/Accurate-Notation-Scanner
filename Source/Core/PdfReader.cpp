@@ -215,6 +215,7 @@ void recordText (fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix
             unsigned ucs = item.ucs > 0 && item.ucs != 0xFFFD ? static_cast<unsigned> (item.ucs) : 0u;
             if (ucs == 0) ucs = letterFromGlyphName (glyphName);
             const auto naming = glyphs::name (fontName, ucs, glyphName);
+            page.lilyPond = page.lilyPond || naming.lilyPond;
 
             const fz_rect r = fz_bound_glyph (ctx, font, item.gid, m);
             const Box box { r.x0, r.y0, r.x1, r.y1 };
@@ -233,7 +234,6 @@ void recordText (fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix
                 page.glyphs.push_back (std::move (g));
                 continue;
             }
-            page.lilyPond = page.lilyPond || naming.lilyPond;
             if (naming.musicFontUnread)
             {
                 flush();

@@ -209,6 +209,20 @@ TEST ("Hairpins end on the note they are drawn to (LilyPond)")
 }
 
 // In bars 3, 4, 5 and 6 of the voice.
+// What the engravers were given (tools/hairpinscore.py): marks half way between
+// two staves, hairpins side by side, next to dynamics and over line breaks.
+TEST ("Hairpins half way between staves and over line breaks (MuseScore)")
+{
+    sameHairpins ("ms_hairpins.pdf",
+                  { "1.1 < 1:0-1:3", "1.1 > 2:0-2:2", "1.1 < 2:2-3:0", "1.1 > 3:2-4:1", "1.1 < 5:0-6:2", "1.1 > 7:0-8:3",
+                    "2.1 < 1:0-2:0", "2.1 > 3:2-4:0", "2.1 < 5:0-7:0", "2.1 > 8:0-8:1" });
+}
+
+TEST ("Hairpins that meet, and over line breaks (LilyPond)")
+{
+    sameHairpins ("ly_hairpins.pdf", { "1.1 < 1:0-1:3", "1.1 > 2:0-3:0", "1.1 < 3:1-3:2", "1.1 > 3:2-3:3", "1.1 < 4:0-6:0", "1.1 > 7:0-8:1" });
+}
+
 TEST ("Hairpins printed over one another are marked, not guessed between")
 {
     int marked = 0;

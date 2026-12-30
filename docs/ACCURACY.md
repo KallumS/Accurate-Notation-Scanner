@@ -1,5 +1,40 @@
 # How accurate it is
 
+## Now (2026-12-30)
+
+The four large collections, run whole and counted strictly: a wrong bar counts
+as marked only if the mark is on that bar of that part. "Before" is the reader
+of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
+
+| Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OpenScore Lieder | 1,349 | 89.00% → **91.66%** | 91.70% | 7.75% → **6.61%** | 6.08% |
+| OpenScore String Quartets | 132 | 91.65% → **98.34%** | 98.36% | 13.51% → **0.69%** | 2.24% |
+| Mozart piano sonatas | 58 | 96.50% → **97.45%** | 97.35% | 1.65% → **0.97%** | 9.91% |
+| Beethoven quartets | 70 | 97.19% → **99.58%** | 99.50% | 5.30% → **0.41%** | 2.40% |
+| **All four** (3.46 million notes) | 1,609 | 91.11% → **95.52%** | | 10.46% → **2.78%** | |
+
+- **"Passed every check" is not proof:** 172 scores did, and 113 of them were exact.
+- **In the songs the trouble sits in a few.** In 71 of the 1,349 a part or some
+  bars were counted differently from the original. They hold 45% of all the
+  songs' unmarked wrong bars; the other 1,278 songs have 3.98%, and one of those
+  (Bizet, *Le grillon*) holds a fifth of what is left.
+- 3 songs and 5 quartets could not be compared and are not in the figures. The
+  version before could not be compared on 4 and 9, so its totals differ a little.
+- 33 of the songs were used while the reader was improved.
+- **Hairpins** (0019), on 55 scores kept back while the rules were made: 70.1% of
+  2,319 right in part, staff, kind, first and last beat; 11% not read.
+  **Dynamics** there: 86.6% of 6,366 right in part, staff and beat.
+- **LilyPond**, 93 short pieces of music21's corpus and random scores: 95.08% →
+  95.59%, none worse. One more (Weber's *Concertino*) is left out: musicxml2ly
+  makes 23,000 bars of it. Mutopia has not been run again.
+- **The same kind of pieces from MuseScore:** 98.37% → 99.04%.
+- MuseScore 4, Dorico, Sibelius and Finale PDFs are still not measured.
+
+Everything below is from November, with the older, more generous count of marks.
+
+## November 2026
+
 Measured on 2026-11-09 by engraving large collections of real music into
 PDFs, reading the PDFs back with the app, and comparing every note with what
 the engraver was given. Nothing here was hand-picked: each collection was

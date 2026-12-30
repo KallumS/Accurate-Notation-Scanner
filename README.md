@@ -45,9 +45,8 @@ about particular notes, they are ringed on both. Cmd+G goes to the next one.
 
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
-Of 145 songs that passed every check, 94 matched the original exactly; the
-other 51 had 2.5% of their notes wrong, mostly ties. Proof-read anything that
-matters.
+Of 172 scores that passed every check, 113 matched the original exactly.
+Proof-read anything that matters.
 
 Each score ends as one of these:
 
@@ -65,25 +64,25 @@ by MuseScore, read back by the app, and compared note by note with exactly
 what was printed (pitch with its spelling, onset, length, tie). Full results
 and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 
-| Collection | Pieces | Notes | Exactly right |
-| --- | ---: | ---: | ---: |
-| OpenScore Lieder (voice and piano) | 1,332 | 1.47 million | 88.9% |
-| OpenScore String Quartets | 119 movements | 1.37 million | 96.4% |
-| Mozart piano sonatas | 58 movements | 122,000 | 96.4% |
-| Beethoven string quartets | 70 movements | 278,000 | 99.4% |
-| music21 corpus: 410 Bach chorales, Palestrina, Monteverdi, Trecento, folk tunes, more | 927 | 547,000 | 98.5% |
-| **All** | **2,506** | **3.79 million** | **94.0%** |
+| Collection | Pieces | Notes | Exactly right | Bars wrong with no mark |
+| --- | ---: | ---: | ---: | ---: |
+| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 91.7% | 6.6% |
+| OpenScore String Quartets | 132 movements | 1.57 million | 98.3% | 0.7% |
+| Mozart piano sonatas | 58 movements | 122,000 | 97.5% | 1.0% |
+| Beethoven string quartets | 70 movements | 278,000 | 99.6% | 0.4% |
+| **All** | **1,609** | **3.46 million** | **95.5%** | **2.8%** |
 
-These PDFs all came from MuseScore 3; Dorico, Sibelius, Finale and MuseScore 4
-have not been measured yet. "Exactly right" is how much of the printed music
-was read; notes added by mistake are not counted in it.
+Measured on 30 December 2026. These PDFs all came from MuseScore 3; Dorico,
+Sibelius, Finale and MuseScore 4 have not been measured yet. "Exactly right" is
+how much of the printed music was read.
 
-Of the wrong bars, 79% in the songs and 43-81% elsewhere had a mark on them or
-on a bar beside them. That is the most the marks catch: a stricter count, the
-same bar of the same part, has not been run yet (docs/ACCURACY.md). What is not marked is mostly ties: the
-notes and rhythms are right, but a slur between two equal notes was read as
-a tie or the other way round - they are drawn the same way. Dense piano
-writing that passes between the two staves is the other weak spot.
+The last column matters most: those are mistakes the app does not tell you about.
+In the songs, nearly half of them sit in about 70 songs where a part or some bars
+were counted wrongly. The rest are mostly ties, and dense piano writing that
+passes between the two staves.
+
+Hairpins are harder: about 70% have the right staff, beginning and end, and a
+wrong one is usually not marked. Dynamics: about 87%.
 
 LilyPond's own scores, the whole Mutopia Project (1,473 pieces, 1.35 million
 notes, checked against LilyPond's MIDI): 76.7% of notes have the right pitch
