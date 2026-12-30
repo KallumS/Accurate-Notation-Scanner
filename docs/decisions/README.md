@@ -26,3 +26,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0019](0019-hairpins-begin-and-end-on-notes.md) | Hairpins begin and end on notes; marks belong to the staff above them | Accepted |
 | [0020](0020-what-belongs-to-a-system.md) | What belongs to a system is told by where it stands, when no line joins it | Accepted |
 | [0021](0021-ordinary-mistakes.md) | What two voices, a curve or a small note say is read from where they stand | Accepted |
+| [0022](0022-how-high-a-curve-arches.md) | How high a curve arches tells a tie from a slur when its ends do not | Accepted |

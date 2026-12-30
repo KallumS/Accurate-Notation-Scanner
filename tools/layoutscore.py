@@ -1,4 +1,4 @@
-"""Ten small MuseScore scores for page layouts and ordinary things the reader once got wrong.
+"""Twelve small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -16,6 +16,10 @@ ms_ties_voices   ties and slurs between equal notes, dotted ones too; a head two
                  one; a voice that starts in the middle of a bar; another verse in small notes; a whole
                  note against another voice's stem; a triplet in one voice of two; signs high above
 ms_hidden_time   the time changes while a voice's staff is hidden
+ms_moved_curves  ties moved away from their notes and slurs moved in to where a tie would end, as people
+                 do by hand, also over the end of a line: only how high they arch tells them apart
+ms_either_curve  a tie moved to where a slur stands (bar 1), slurs moved to where a tie stands (2 and 3):
+                 the page does not say which, so each must be marked; bar 4 is plain
 """
 import os
 import sys
@@ -153,16 +157,16 @@ left = [notes("Eb3 Bb2", "half")] * 4 + [two(notes("E3 E3", "half"), notes("Db3 
 out["ms_key_or_note"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, top, -3, "Key or note", (4, 10)), staff(2, left, -3)])
 
 # --- ordinary piano and voice writing
-def to(k, sort, where):   # a tie or a slur, to the next chord k quarters away
-    return f'<Spanner type="{sort}"><{sort}/><next><location><fractions>{int(k * 2)}/8</fractions></location></next></Spanner>' if where else f'<Spanner type="{sort}"><prev><location><fractions>-{int(k * 2)}/8</fractions></location></prev></Spanner>'
+def to(k, sort, where, moved=""):   # a tie or a slur, to the next chord k quarters away
+    return f'<Spanner type="{sort}"><{sort}>{moved}</{sort}><next><location><fractions>{int(k * 2)}/8</fractions></location></next></Spanner>' if where else f'<Spanner type="{sort}"><prev><location><fractions>-{int(k * 2)}/8</fractions></location></prev></Spanner>'
 
 
-def beat(p, typ="quarter", dots=0, small=0, stem="", tie=None, slur=None):
+def beat(p, typ="quarter", dots=0, small=0, stem="", tie=None, slur=None, moved=""):
     """tie, slur: (from, to), quarters since the note it comes from and until the one it goes to"""
     n = note(p).replace("<Note>", "<Note>" + ("<small>1</small>" if small else "") + ("".join(
-        to(k, "Tie", w) for k, w in zip(tie, (0, 1)) if k) if tie else ""))
+        to(k, "Tie", w, moved) for k, w in zip(tie, (0, 1)) if k) if tie else ""))
     return (f"<Chord>" + (f"<dots>{dots}</dots>" if dots else "") + f"<durationType>{typ}</durationType>" + (f"<small>1</small>" if small else "")
-            + ("".join(to(k, "Slur", w) for k, w in zip(slur, (0, 1)) if k) if slur else "")
+            + ("".join(to(k, "Slur", w, moved) for k, w in zip(slur, (0, 1)) if k) if slur else "")
             + (f"<StemDirection>{stem}</StemDirection>" if stem else "") + n + "</Chord>")
 
 
@@ -204,6 +208,39 @@ words = [notes("G4 A4 G4 E4")] * 4 + [time(3) + bar_of(3)] + [bar_of(3)] * 3 + [
 out["ms_hidden_time"] = score([part([1], "Voice", "G", HIDE), part([2, 3], "Piano", "GF", brace=2)],
                               [staff(1, words, 0, "Hidden", (4, 8)), staff(2, played, 0), staff(3, low, 0)],
                               "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
+
+# --- curves moved by hand
+def by(sort, x1, x4, y, segments=1):   # how far its two ends are moved, in spaces
+    return "".join(f'<{sort}Segment no="{k}"><o1 x="{x1}" y="{y}"/><o4 x="{x4}" y="{y}"/></{sort}Segment>' for k in range(segments))
+
+
+def held(p, typ, k, x1, x4, y): return beat(p, typ, tie=(0, k), moved=by("Tie", x1, x4, y)) + beat(p, typ, tie=(k, 0))
+
+
+def bowed(p, typ, k, x1, x4, y): return beat(p, typ, slur=(0, k), moved=by("Slur", x1, x4, y)) + beat(p, typ, slur=(k, 0))
+
+
+moved = [
+    held("G4", "half", 2, 0, 0, 0.7),
+    held("A4", "quarter", 1, 0, 0, 0.6) + bowed("A4", "quarter", 1, 0, 0, 0.2),
+    bowed("F4", "half", 2, 0.1, 0, 0.3),
+    held("C5", "quarter", 1, 0.6, -0.4, -0.5) + held("D5", "quarter", 1, -0.5, 0.5, -0.4),
+    bowed("E5", "half", 2, 0, 0, 0),
+    beat("G4", "whole", tie=(0, 4), moved=by("Tie", -0.4, 0, 0.6, 2)),
+    beat("G4", "whole", tie=(4, 0)),
+    beat("A4", "whole", slur=(0, 4), moved=by("Slur", 0.4, 0, -0.1, 2)),
+    beat("A4", "whole", slur=(4, 0)),
+    notes("G4 F4", "half"),
+]
+out["ms_moved_curves"] = score([part([1], "Voice", "G")], [staff(1, moved, 0, "Moved curves", (3, 6, 8))])
+
+either = [
+    held("A4", "quarter", 1, -0.3, 0.2, 0.6) + notes("G4 F4"),
+    bowed("A4", "quarter", 1, 0.3, -0.3, -0.1) + notes("G4 F4"),
+    bowed("F4", "half", 2, 0.3, -0.3, -0.1),
+    notes("G4 F4", "half"),
+]
+out["ms_either_curve"] = score([part([1], "Voice", "G")], [staff(1, either, 0, "Either", ())])
 
 if __name__ == "__main__":
     for name, text in out.items():

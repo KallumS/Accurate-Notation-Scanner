@@ -325,6 +325,7 @@ public:
     std::vector<int> headItem;           // per head: its item (first)
     std::vector<bool> glyphUsed;
     std::vector<TieLink> ties;
+    std::set<int> eitherCurve;            // heads joined by a curve whose place says tie and height slur, or the reverse
     int slurCounter = 0;
 
 private:
@@ -1118,15 +1119,59 @@ void PageReader::findDots()
 // between the two heads, where slurs do not end (a tie moved by hand).
 bool tieEnd (double off, double fit) { return off < 0.75 && ((off > -0.54 && fit < 0.87) || (off > -0.75 && fit < 0.83)); }
 
-struct TieShape { bool tie = false, slur = false; };
-TieShape tieShape (double tilt, double offL, double offR, double fitL, double fitR)
+// How high the curve is for its width says the same (0022): engravers draw ties
+// flat, slurs about half as high again. On 25,000 curves nothing stood between
+// the two from a width of 2 spaces up. 1 for a tie's height, -1 for a slur's,
+// 0 when it cannot be told.
+int drawnAs (double tilt, double width, double height)
+{
+    if (width < 2.2 || std::abs (tilt) >= 0.8) return 0;
+    const double most = std::min (0.8 + 0.17 * (width - 3.0), width < 11.0 ? std::max (1.7, 1.7 + 0.1 * (width - 9.0))
+                                                                             : std::min (1.9 + 0.02 * (width - 11.0), 2.3));
+    return height < most + 0.5 * std::abs (tilt) ? 1 : -1;
+}
+
+// The height of a slur as it is drawn before anyone moves it.
+bool slurHeight (double width, double height)
+{
+    const double usual = width < 8.0 ? 1.0 + 0.18 * (width - 3.0) : 1.88 + 0.78 * std::log (width / 8.0);
+    return std::abs (height - usual) < 0.12;
+}
+
+// The height of a tie as it is drawn before anyone moves it.
+bool tieHeight (double width, double height)
+{
+    return std::abs (height - std::min (0.57 + 0.155 * (width - 3.0), 1.41)) < 0.07;
+}
+
+struct TieShape { bool tie = false, slur = false, either = false; };
+TieShape tieShape (double tilt, double offL, double offR, double fitL, double fitR, double width, double height)
 {
     // (0021: measured again on 20,000 curves between equal notes)
     TieShape t;
     const bool level = std::abs (tilt) <= 0.06;
     const bool inGap = offL > 0.05 && offL < 0.75 && offR > 0.05 && offR < 0.75 && fitL < 1.3 && fitR < 1.3;
     t.tie = (level && tieEnd (offL, fitL) && tieEnd (offR, fitR)) || (inGap && std::abs (tilt) < 0.8);
-    if (t.tie) return t;
+    const int drawn = drawnAs (tilt, width, height);
+    if (t.tie && level && drawn < 0 && fitL > 0.88 && fitR > 0.88 && slurHeight (width, height)) { t.tie = false; t.slur = true; }
+    t.either = t.tie && level && drawn < 0 && slurHeight (width, height);
+    if (t.tie || t.slur) return t;
+    // A slur flattened, or moved clear of an accent; a long one is never this flat.
+    const bool middles = offL < -0.55 && offR < -0.45 && width < 20.0;
+    if (offL > 1.3 || offR > 1.3)   // stops short of an accidental or another head
+    {
+        const double other = std::min (offL, offR);
+        t.tie = drawn > 0 && ((other > -0.54 && other < 0.75) || (other > -1.1 && other < -0.9)) && fitL < 1.02 && fitR < 1.02;
+        t.slur = ! t.tie;
+        return t;
+    }
+    if (fitL > 1.3 || fitR > 1.3)   // far from its notes: only when it is drawn as a tie
+    {
+        t.tie = drawn > 0 && ! middles;
+        t.slur = ! t.tie;
+        t.either = level && middles && drawn > 0 && tieHeight (width, height);
+        return t;
+    }
     if (level)
     {
         // A slur's end stands over the middle of its head; one such end is enough.
@@ -1137,10 +1182,12 @@ TieShape tieShape (double tilt, double offL, double offR, double fitL, double fi
         // notes by hand or by another voice still ends beside them.
         const bool beside = fitL < 1.02 && fitR < 1.02 && offL > -0.54 && offL < 0.75 && offR > -0.54 && offR < 0.75
                             && (offL + offR > -0.55 || (offL < -0.36 && offL > -0.5 && offR < -0.36));
-        t.tie = pastDot || beside;
+        t.tie = pastDot || (beside && ! (drawn < 0 && fitL > 0.88 && fitR > 0.88)) || (drawn > 0 && ! middles);
+        t.slur = ! t.tie && drawn < 0;
         return t;
     }
     t.slur = std::abs (tilt) > 0.25 && ! (std::abs (tilt) < 0.8 && (tieEnd (offL, fitL) || tieEnd (offR, fitR)));
+    t.tie = ! t.slur && drawn > 0;
     return t;
 }
 
@@ -1190,6 +1237,9 @@ void PageReader::findTies()
         if (cv.box.height() > 2.5 * sp && cv.box.height() > 0.4 * cv.box.width()) continue;
 
         const bool level = std::abs (cv.left.y - cv.right.y) <= 0.06 * sp;
+        const double tilt = (cv.right.y - cv.left.y) / sp;
+        const int drawn = drawnAs (tilt, cv.box.width() / sp, cv.box.height() / sp);
+        const double reach = halves && drawn <= 0 ? 1.3 : 1.75, aside = drawn <= 0 ? 1.3 : 2.1;
 
         // A tie bows away from its note: the note is on its hollow side.
         const bool bowsUp = (cv.left.y + cv.right.y) * 0.5 > cv.box.cy();
@@ -1210,13 +1260,24 @@ void PageReader::findTies()
             const auto& hs = layout.staves[static_cast<size_t> (hd.staff)];
             if (hs.system != staff.system) continue;
             const double hsp = hs.space;
-            if (std::abs (hd.y - cv.left.y) <= 1.3 * hsp && cv.left.x >= hd.x0 - 0.2 * hsp && cv.left.x <= hd.x1 + 1.3 * hsp)
+            if (std::abs (hd.y - cv.left.y) <= reach * hsp && cv.left.x >= hd.x0 - 0.2 * hsp && cv.left.x <= hd.x1 + aside * hsp)
                 starts.push_back (static_cast<int> (h));
-            if (std::abs (hd.y - cv.right.y) <= 1.3 * hsp && cv.right.x >= hd.x0 - 1.3 * hsp && cv.right.x <= hd.x1 + 0.2 * hsp)
+            if (std::abs (hd.y - cv.right.y) <= reach * hsp && cv.right.x >= hd.x0 - aside * hsp && cv.right.x <= hd.x1 + 0.2 * hsp)
                 ends.push_back (static_cast<int> (h));
         }
         std::stable_sort (starts.begin(), starts.end(), [&] (int a, int b) { return fit (a, cv.left.y) < fit (b, cv.left.y); });
         std::stable_sort (ends.begin(), ends.end(), [&] (int a, int b) { return fit (a, cv.right.y) < fit (b, cv.right.y); });
+        // The wider reach is for a curve with no note nearer by.
+        auto near = [&] (int h, bool left) {
+            const auto& hd = heads[static_cast<size_t> (h)];
+            const double hsp = layout.staves[static_cast<size_t> (hd.staff)].space;
+            return std::abs (hd.y - (left ? cv.left.y : cv.right.y)) <= 1.3 * hsp && (left ? cv.left.x <= hd.x1 + 1.3 * hsp : cv.right.x >= hd.x0 - 1.3 * hsp);
+        };
+        if (halves)
+        {
+            std::stable_partition (starts.begin(), starts.end(), [&] (int h) { return near (h, true); });
+            std::stable_partition (ends.begin(), ends.end(), [&] (int h) { return near (h, false); });
+        }
         if (! halves)
         for (int a : starts)
             for (int b : ends)
@@ -1226,14 +1287,19 @@ void PageReader::findTies()
                 if (A.staff != B.staff || A.line != B.line || B.x0 <= A.x1 - 0.1 * sp) continue;
                 if (A.small != B.small)
                 {
-                    // One grace note alone can be tied to its note; from a group of them it is a slur.
+                    // One grace note alone can be tied to its note; from a group of them it is a
+                    // slur, unless it begins beside this one and is as thick as a tie.
                     if (! A.small || B.x0 - A.x1 > 4.0 * sp) continue;
-                    if (std::any_of (heads.begin(), heads.end(), [&] (const Head& h) { return h.small && h.staff == A.staff && std::abs (h.x0 - A.x0) > 0.7 * sp && std::abs (h.x0 - A.x0) < 3.0 * sp; })) continue;
+                    const bool tied = cv.box.width() < 2.2 * sp && cv.box.height() > 0.46 * sp && cv.left.x > A.x1 - 0.5 * sp && fit (a, cv.left.y) < sp;
+                    if (! tied && std::any_of (heads.begin(), heads.end(), [&] (const Head& h) { return h.small && h.staff == A.staff && std::abs (h.x0 - A.x0) > 0.7 * sp && std::abs (h.x0 - A.x0) < 3.0 * sp; })) continue;
                 }
                 if (startUsed[static_cast<size_t> (a)] || endUsed[static_cast<size_t> (b)]) continue;
                 // (from a whole note as from any other: engravers do not allow for its width)
                 const double offL = (cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp, offR = (B.x0 - cv.right.x) / sp;
-                const auto shape = tieShape ((cv.right.y - cv.left.y) / sp, offL, offR, fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp);
+                const auto shape = tieShape ((cv.right.y - cv.left.y) / sp, offL, offR, fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp,
+                                             cv.box.width() / sp, cv.box.height() / sp);
+                if (shape.either && ! A.small && ! B.small && nextTo (a, b))
+                    eitherCurve.insert ({ a, b });
                 if (shape.slur || (A.small != B.small && ! shape.tie)) continue;
                 if (shape.tie ? sameLineBetween (a, b) && ! nextTo (a, b) : ! nextTo (a, b)) continue;
                 const double cost = fit (a, cv.left.y) + fit (b, cv.right.y)
@@ -1264,6 +1330,7 @@ void PageReader::findTies()
         }
         if (! halves) continue;
         // A tie running off the end of a system, or in from the start of one.
+        if (drawn < 0 || std::abs (tilt) >= 0.8 || cv.box.height() < 0.46 * sp) continue;      // a slur does
         const auto& sys = layout.systems[static_cast<size_t> (staff.system)];
         if (cv.right.x >= sys.x1 - 2.5 * sp)
         {
@@ -1281,8 +1348,8 @@ void PageReader::findTies()
                     const auto& A = heads[static_cast<size_t> (a)];
                     bool lineAgain = false;
                     for (const auto& h : heads) lineAgain = lineAgain || (h.staff == A.staff && h.line == A.line && ! h.small && h.x0 > A.x1);
-                    if (beyond && (! level || lineAgain || ! tieEnd ((cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp, fit (a, cv.left.y) / sp))) continue;
-                    ties.push_back ({ a, -1, true, false });
+                    if (beyond && (lineAgain || (drawn <= 0 && ! level) || (drawn <= 0 && ! tieEnd ((cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp, fit (a, cv.left.y) / sp)))) continue;
+                    ties.push_back ({ a, -1, true, false, drawn > 0 });
                     startUsed[static_cast<size_t> (a)] = true;
                     used.insert (static_cast<int> (c));
                     break;
@@ -1305,7 +1372,7 @@ void PageReader::findTies()
                     firstThing = firstThing && ! (it.staff == heads[static_cast<size_t> (b)].staff && it.x <= cv.left.x && ! it.small
                                                   && (it.rest || it.dir == 0 || dirB == 0 || it.dir == dirB));
                 if (! firstThing) continue;
-                ties.push_back ({ -1, b, false, true });
+                ties.push_back ({ -1, b, false, true, drawn > 0 });
                 endUsed[static_cast<size_t> (b)] = true;
                 used.insert (static_cast<int> (c));
                 break;
@@ -2436,6 +2503,8 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         if (t.to == h) { n.tieStop = true; tiedIn = true; n.tieStopDrawn = t.shaped; }
                     for (const auto& t : ties)
                         if (t.from == h) { n.tieStart = true; n.tieStartDrawn = t.shaped; }
+                    if (eitherCurve.count (h) > 0)
+                        bar.problems.push_back ({ Issue::Warning, "The curve between these two equal notes is placed as a tie and drawn as high as a slur, or the other way round; check which it is.", { n.box } });
                     if (shown != 99)
                     {
                         n.accidentalShown = true;

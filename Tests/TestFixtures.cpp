@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 using namespace ans;
@@ -123,6 +124,15 @@ TEST ("MuseScore: signs of a key told from accidentals of notes") { checkFixture
 TEST ("MuseScore: a voice that divides onto two staves and joins again") { checkFixture ("ms_voice_divides"); }
 TEST ("MuseScore: ties and slurs on equal notes, small notes, a voice from mid-bar, high signs") { checkFixture ("ms_ties_voices"); }
 TEST ("MuseScore: the time changes while a staff is hidden") { checkFixture ("ms_hidden_time"); }
+TEST ("MuseScore: ties and slurs moved by hand, told apart by how high they arch") { checkFixture ("ms_moved_curves"); }
+TEST ("MuseScore: a curve placed as a tie and as high as a slur, or the reverse, is marked")
+{
+    // Bars 1 to 3 hold one such curve each; bar 4 has none (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_either_curve.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.message.find ("The curve between these two equal notes") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 1, 2, 3 }));
+}
 TEST ("LilyPond: Monteverdi madrigal") { checkFixture ("ly_monteverdi_madrigal.3.1"); }
 TEST ("LilyPond: Bach chorale BWV 187.7") { checkFixture ("ly_bach_bwv187.7"); }
 
