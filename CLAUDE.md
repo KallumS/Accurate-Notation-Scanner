@@ -133,8 +133,7 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
   2026-12-30: all four collections 98.46% of notes right, 0.62% of bars wrong with no mark (0025: bars that alternate between two times; 0026: 12/8 and C together; 0027: piano in three and four voices; 0028: ties on shared notes). `tools/layoutscore.py` makes the test scores.
 - An outside review (2026-12-29, docs/sessions): the November figures for marked bars, further
   down in docs/ACCURACY.md, are the old generous count.
-- The Mac CI job is cancelled by GitHub before it starts (account's Mac
-  runners); the Linux jobs, including MuPDF built from source, pass. The
-  user builds with `build-mac.command` until that is fixed.
+- The CI builds the Mac app again (passed on main, 2026-12-31), as well as the Linux jobs.
+  The user can also build with `build-mac.command`.
 - The user is sending Dorico, Sibelius and Finale PDFs: run them through
   `notation-scan` and `tools/flagcheck.py`-style checks; add fixtures.
