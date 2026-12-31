@@ -23,3 +23,4 @@ two do, the old way is used and the usual checks mark what does not add up.
   points are found, and only when there is one answer.
 - A settled staff is not checked again on its own, as a voice of it may end on
   the other staff.
+- Bars where a voice begins or stops without a rest are settled by 0027.

@@ -31,3 +31,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0024](0024-the-count-keeps-its-place.md) | The count keeps its place, and the engraver's file is checked against the score | Accepted |
 | [0025](0025-bars-that-change-between-two-times.md) | Bars that change between two time signatures take the one their voices fill | Accepted |
 | [0026](0026-beats-written-dotted-or-plain.md) | Where 12/8 and C stand together, each beat is dotted or plain by what fits | Accepted |
+| [0027](0027-voices-that-come-and-go.md) | A voice may begin or stop inside a bar; the reading with the fewest breaks is used | Accepted |

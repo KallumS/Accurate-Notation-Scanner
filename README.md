@@ -45,7 +45,7 @@ about particular notes, they are ringed on both. Cmd+G goes to the next one.
 
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
-Of 181 scores that passed every check, 141 matched the original exactly.
+Of 249 scores that passed every check, 198 matched the original exactly.
 Proof-read anything that matters.
 
 Each score ends as one of these:
@@ -66,19 +66,19 @@ and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 
 | Collection | Pieces | Notes | Exactly right | Bars wrong with no mark |
 | --- | ---: | ---: | ---: | ---: |
-| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 93.6% | 2.6% |
-| OpenScore String Quartets | 132 movements | 1.57 million | 98.5% | 0.4% |
-| Mozart piano sonatas | 58 movements | 122,000 | 97.7% | 0.7% |
-| Beethoven string quartets | 70 movements | 278,000 | 99.7% | 0.3% |
-| **All** | **1,609** | **3.46 million** | **96.5%** | **1.2%** |
+| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 97.5% | 1.3% |
+| OpenScore String Quartets | 132 movements | 1.57 million | 99.1% | 0.3% |
+| Mozart piano sonatas | 58 movements | 122,000 | 99.1% | 0.7% |
+| Beethoven string quartets | 70 movements | 278,000 | 99.8% | 0.1% |
+| **All** | **1,609** | **3.46 million** | **98.5%** | **0.6%** |
 
-Measured on 30 December 2026. These PDFs all came from MuseScore 3; Dorico,
+Measured on 31 December 2026. These PDFs all came from MuseScore 3; Dorico,
 Sibelius, Finale and MuseScore 4 have not been measured yet. "Exactly right" is
 how much of the printed music was read.
 
 The last column matters most: those are mistakes the app does not tell you about.
 Songs are the hardest: in one the app has not been tested on closely, expect about
-2 or 3 bars in 100 to be wrong without a mark.
+1 or 2 bars in 100 to be wrong without a mark.
 
 Hairpins are harder: about 70% have the right staff, beginning and end, and a
 wrong one is usually not marked. Dynamics: about 86%.

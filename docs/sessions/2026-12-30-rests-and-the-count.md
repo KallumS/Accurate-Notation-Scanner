@@ -42,4 +42,16 @@ Still open: ties where two voices share a head; notes missing or added where voi
   left two wrong ones unmarked, so those answers are now marked.
 - All collections were counted again: only these two songs changed. 102 tests pass, three of them new.
 
-Still open: *Le Balcon*'s piano in three and four voices.
+## 2026-12-31: piano in three and four voices (0027)
+
+- The cause was one thing: a third voice that comes and goes without rests was not allowed for.
+- Two sets of 150 pieces were used, the second kept back. It showed at once that a sonata with a misread time
+  signature had 138 good bars stretched, and that whole-bar rests in long bars were cut to four beats.
+- Marking every triplet nothing confirms caught 6 wrong bars and marked 661 right ones; only unequal ones are marked now.
+- The full count found a crash the sets had not: a staff with a grace note and nothing else. The made score has such a bar.
+- 14 "new" unmarked bars in a Schubert song are read as printed: the page has F where the original's file has E flat.
+- Notes right 96.75% -> 98.45%, unmarked wrong bars 4,530 -> 4,314. 104 tests pass, two of them new.
+
+![Before and after](../dense-piano-before-after.png)
+
+Still open: accidentals that push chords aside, clefs before crossing hands, ties on shared heads.
