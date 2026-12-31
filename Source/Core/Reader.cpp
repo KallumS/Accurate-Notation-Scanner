@@ -3379,6 +3379,13 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             }
             if (group.empty()) continue;
             std::sort (group.begin(), group.end(), [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });
+            // the two halves of a chord across both staves (joinStems) are one note of the group
+            auto joined = [&] (size_t k) {
+                if (k == 0 || k >= group.size()) return false;
+                const auto &A = items[static_cast<size_t> (group[k - 1])], &B = items[static_cast<size_t> (group[k])];
+                return A.stem >= 0 && B.stem >= 0 && A.stem != B.stem && A.staff != B.staff && A.dir == B.dir
+                    && std::abs (stems[static_cast<size_t> (A.stem)].x - stems[static_cast<size_t> (B.stem)].x) < 0.1 * sp;
+            };
             // Without a bracket the number stands over the middle of its notes,
             // which may be only some of the beam: "eighth, three sixteenths".
             if (! bracket && ! group.empty())
@@ -3388,11 +3395,13 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 for (size_t i = 0; i < group.size(); ++i)
                 {
                     Fraction sum;
+                    if (joined (i)) continue;
                     for (size_t j = i; j < group.size(); ++j)
                     {
                         const auto& it = items[static_cast<size_t> (group[j])];
                         if (it.tuplet.active()) break;
-                        sum += itemDuration (it);
+                        if (j == i || ! joined (j)) sum += itemDuration (it);
+                        if (joined (j + 1)) continue;
                         const Fraction unit = sum / Fraction (m.actual);      // a plain note value, 1/2^k
                         if (j == i || unit.n != 1 || (unit.d & (unit.d - 1)) != 0) continue;
                         const double off = std::abs ((items[static_cast<size_t> (group[i])].x + it.x1) * 0.5 - m.cx);
@@ -3414,8 +3423,8 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 if (it.tuplet.active()) continue;
                 it.tuplet.actual = m.actual;
                 it.tuplet.normal = normal;
-                it.tuplet.start = k == 0;
-                it.tuplet.stop = k + 1 == group.size();
+                it.tuplet.start = k == 0 || (k == 1 && joined (1));
+                it.tuplet.stop = k + 1 == group.size() || (k + 2 == group.size() && joined (k + 1));
                 it.tuplet.bracket = bracket;
             }
         }
@@ -3857,6 +3866,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         const double x = items[static_cast<size_t> (o)].x;
                         if (x > it.x && x < bestX) { bestX = x; target = static_cast<int> (v); }
                     }
+                if (voices.empty()) voices.emplace_back();      // a staff with nothing else in the bar
                 voices[static_cast<size_t> (target)].push_back (ii);
                 std::sort (voices[static_cast<size_t> (target)].begin(), voices[static_cast<size_t> (target)].end(),
                            [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });

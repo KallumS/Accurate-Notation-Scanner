@@ -29,7 +29,8 @@ ms_alternating   6/8 9/8 printed once in every staff; the bars then change betwe
                  printed, over the end of a line too; bar 6 is all rests and must be marked
 ms_dense_piano   three voices on a staff, one from mid-bar (1), a head and a dot for two (2), triplets
                  with no 3 under another voice (3), chords drawn across both staves (4), two voices'
-                 stems on one line (5), a voice that comes and goes twice (6), which must be marked
+                 stems on one line (5), a voice that comes and goes twice (6), which must be
+                 marked; a staff with a grace note and nothing else, its note being on the other (7)
 """
 import os
 import sys
@@ -362,6 +363,7 @@ dense = [
     "".join(rest("eighth") + beat(p, "eighth", stem="up") for p in "C4 D4 E4 D4".split()),
     two(two(notes("E5 F5", "half"), notes("G4", "whole")), notes("C5", "half")),
     two(notes("G5 F5 E5 D5"), skip(1, 4) + notes("A4") + skip(1, 4) + notes("F4")),
+    two(notes("G5 F5 E5 D5"), skip(1, 2) + notes("C5", "half")),
 ]
 bass = [
     two(notes("C3 G3 E3 G3", "quarter"), notes("C3", "half")),
@@ -370,8 +372,9 @@ bass = [
     two("".join(rest("eighth") + hollow_flag(p, 7) for p in "G3 F3 G3 F3".split()), notes("C3 G2 C3 G2", "quarter")),
     notes("C3 G2", "half"),
     notes("C3 G2 C3 G2"),
+    grace("G3") + chord("E4", "whole", words="<staffMove>-1</staffMove>"),
 ]
-melody = [notes("E5 D5 C5 B4", "quarter"), notes("C5", "whole"), notes("G4 G4 G4 G4", "quarter"), notes("E4 F4", "half"), notes("C5", "whole"), notes("G4 A4 G4 F4")]
+melody = [notes("E5 D5 C5 B4", "quarter"), notes("C5", "whole"), notes("G4 G4 G4 G4", "quarter"), notes("E4 F4", "half"), notes("C5", "whole"), notes("G4 A4 G4 F4"), notes("E4", "whole")]
 out["ms_dense_piano"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
                               [staff(1, melody, 0, "Dense piano", (3,)), staff(2, dense, 0), staff(3, bass, 0)])
 
