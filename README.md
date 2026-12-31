@@ -1,6 +1,7 @@
 # Accurate Notation Scanner
 
-A Mac app that turns PDF scores into MusicXML - exactly, or not at all.
+A Mac app that turns PDF scores into MusicXML by reading the notation in the
+PDF itself, and marks the bars its checks find doubtful.
 
 Drop a PDF on its window. If the score was made on a computer (exported from
 Sibelius, Dorico, MuseScore, Finale, LilyPond or any notation program), every
@@ -13,7 +14,7 @@ guessing, and the guessing is why music scanners are so often wrong.
 
 ![The window: a quartet read, the bars that need a look marked](docs/window.png)
 
-## Why it can be exact
+## Why it does not guess at shapes
 
 Other scanners treat every PDF as a photograph and try to recognise shapes
 in the pixels. But a PDF made by a notation program is not a picture. Every
@@ -36,6 +37,26 @@ So this app reads what the PDF says is there:
   every tie must land on the same pitch. Anything that does not check out is
   marked on the page and listed - never quietly "fixed".
 
+**Compare** shows the page as it was read beside the page as printed, laid out
+the same, so a wrong note shows as a note in the wrong place. Where a warning is
+about particular notes, they are ringed on both. Cmd+G goes to the next one.
+
+![Compare: the page as printed, and as read](docs/window-compare.png)
+
+The checks catch bars that make no musical sense. They cannot catch a mistake
+that does: **"passed every check" is not a promise that every note is right.**
+Of 249 scores that passed every check, 198 matched the original exactly.
+Proof-read anything that matters.
+
+Each score ends as one of these:
+
+| | |
+| --- | --- |
+| **Passed every check** | nothing doubtful was found |
+| **Bars need a look** | the doubtful bars are marked |
+| **Incomplete** | a page was scanned, damaged or unreadable, so music is missing; it says which page |
+| **Not converted** | nothing could be read; it says why |
+
 ## How accurate
 
 Tested on large collections of real music: each piece engraved into a PDF
@@ -43,20 +64,24 @@ by MuseScore, read back by the app, and compared note by note with exactly
 what was printed (pitch with its spelling, onset, length, tie). Full results
 and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 
-| Collection | Pieces | Notes | Exactly right |
-| --- | ---: | ---: | ---: |
-| OpenScore Lieder (voice and piano) | 1,332 | 1.47 million | 88.9% |
-| OpenScore String Quartets | 119 movements | 1.37 million | 96.4% |
-| Mozart piano sonatas | 58 movements | 122,000 | 96.4% |
-| Beethoven string quartets | 70 movements | 278,000 | 99.4% |
-| music21 corpus: 410 Bach chorales, Palestrina, Monteverdi, Trecento, folk tunes, more | 927 | 547,000 | 98.5% |
-| **All** | **2,506** | **3.79 million** | **94.0%** |
+| Collection | Pieces | Notes | Exactly right | Bars wrong with no mark |
+| --- | ---: | ---: | ---: | ---: |
+| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 97.5% | 1.3% |
+| OpenScore String Quartets | 132 movements | 1.57 million | 99.1% | 0.3% |
+| Mozart piano sonatas | 58 movements | 122,000 | 99.1% | 0.7% |
+| Beethoven string quartets | 70 movements | 278,000 | 99.8% | 0.1% |
+| **All** | **1,609** | **3.46 million** | **98.5%** | **0.6%** |
 
-Most of what is wrong is marked on the page for you to check (79% of wrong
-bars in the songs, 43-81% elsewhere). What is not marked is mostly ties: the
-notes and rhythms are right, but a slur between two equal notes was read as
-a tie or the other way round - they are drawn the same way. Dense piano
-writing that passes between the two staves is the other weak spot.
+Measured on 31 December 2026. These PDFs all came from MuseScore 3; Dorico,
+Sibelius, Finale and MuseScore 4 have not been measured yet. "Exactly right" is
+how much of the printed music was read.
+
+The last column matters most: those are mistakes the app does not tell you about.
+Songs are the hardest: in one the app has not been tested on closely, expect about
+1 or 2 bars in 100 to be wrong without a mark.
+
+Hairpins are harder: about 70% have the right staff, beginning and end, and a
+wrong one is usually not marked. Dynamics: about 86%.
 
 LilyPond's own scores, the whole Mutopia Project (1,473 pieces, 1.35 million
 notes, checked against LilyPond's MIDI): 76.7% of notes have the right pitch
@@ -70,7 +95,7 @@ Notes and chords, rests, dots, ties, slurs, tuplets, grace notes, clefs
 changes, two voices on a staff, grand staves, repeats and first/second
 endings (played as written), two-note tremolos, multi-bar rests,
 pickup bars, pages printed sideways, accents, staccato, tenuto, fermatas and other articulations,
-dynamics, part names, title and composer.
+dynamics, crescendo and diminuendo hairpins, part names, title and composer.
 
 Not yet: lyrics, chord symbols, 8va lines (the bar where one starts is marked),
 single-note tremolos, D.C./D.S. jumps, guitar tablature, cross-staff notes, three or more voices on one
@@ -106,11 +131,13 @@ It needs [Homebrew](https://brew.sh); it installs everything else itself.
 | --- | --- |
 | Convert | drop PDFs (or a folder of them) on the window, or **Open…** |
 | See what needs a look | choose a file; bars to check are outlined in red, and listed under the page - click one to go to it |
-| Save | **Save MusicXML…** for the chosen file; **Save All** puts each next to its PDF |
+| Save | **Save MusicXML…** for the chosen file; **Save All** puts each next to its PDF, and asks before touching a file already there |
 | Open in Noterator | **Open in Noterator** (shown when Noterator is in Applications) |
 
 There is also a command-line converter, `notation-scan score.pdf`, which
-writes `score.musicxml` and lists anything to check.
+writes `score.musicxml` and lists anything to check. It ends with status 0
+(passed every check), 1 (something to look at, or incomplete), 2 (not
+converted) or 3 (a file could not be written).
 
 ## For developers
 
@@ -136,5 +163,13 @@ python3 tools/corpus.py --sets bach,real,random --count 40
 
 See [CLAUDE.md](CLAUDE.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-GPL-3.0. MuPDF is AGPL-3.0; the SMuFL glyph names are the W3C Music
-Notation Community Group's.
+## Licence
+
+This code is GPL-3.0. The app is built with MuPDF (AGPL-3.0) and JUCE 8, used
+here under its AGPL-3.0 option rather than its commercial licence. GPL-3.0
+allows that combination (section 13), and the AGPL's terms then apply to the
+app as a whole: whoever is given the app must be able to get all its source,
+which is this repository and the versions its build files pin. The SMuFL glyph
+names are the W3C Music Notation Community Group's. The music font the reading
+is drawn in is Bravura, (c) Steinberg, under the SIL Open Font License
+(`Resources/Fonts/Bravura-OFL.txt`).

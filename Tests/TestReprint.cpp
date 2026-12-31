@@ -1,0 +1,95 @@
+/*
+    The page drawn again from the reading (0018), held against the printed
+    page itself: the expectation is where the engraver's own noteheads and
+    symbols stand in the PDF, read straight from its ink.
+*/
+#include "Check.h"
+#include "Convert.h"
+#include "PdfReader.h"
+#include "Reprint.h"
+
+#include <cmath>
+
+using namespace ans;
+
+namespace
+{
+std::string fixture (const std::string& name) { return std::string (ANS_FIXTURES) + "/" + name; }
+
+// Every printed notehead has a redrawn one of the same kind on the same spot,
+// and there are no others.
+void sameHeads (const std::string& name)
+{
+    const auto pdf = readPdf (fixture (name + ".pdf"));
+    const auto c = convertPdf (fixture (name + ".pdf"));
+    int printed = 0, missing = 0, extra = 0;
+    for (const auto& page : pdf.pages)
+    {
+        const auto again = reprint (c.read.score, page.number);
+        std::vector<const Reprint::Symbol*> left;
+        for (const auto& s : again.symbols) if (s.name.rfind ("notehead", 0) == 0) left.push_back (&s);
+        for (const auto& g : page.glyphs)
+        {
+            if (g.name != "noteheadBlack" && g.name != "noteheadHalf" && g.name != "noteheadWhole") continue;
+            ++printed;
+            size_t found = left.size();
+            for (size_t i = 0; i < left.size(); ++i)
+                if (left[i]->name == g.name && std::abs (left[i]->x - g.box.x0) < 0.5 && std::abs (left[i]->y - g.origin.y) < 0.6) found = i;
+            if (found == left.size())
+            {
+                if (missing++ < 3) std::printf ("  %s page %d: %s at %.1f %.1f is not redrawn there\n", name.c_str(), page.number + 1, g.name.c_str(), g.box.x0, g.origin.y);
+            }
+            else left.erase (left.begin() + static_cast<std::ptrdiff_t> (found));
+        }
+        extra += static_cast<int> (left.size());
+    }
+    CHECK (printed > 20);
+    CHECK_EQ (missing, 0);
+    CHECK_EQ (extra, 0);
+}
+} // namespace
+
+TEST ("Redrawn: every notehead stands where it is printed (piano: octave lines, crossing voices)") { sameHeads ("ms_piano_things"); }
+TEST ("Redrawn: every notehead stands where it is printed (quartet: ledger lines, tremolo)") { sameHeads ("ms_quartet_things"); }
+TEST ("Redrawn: every notehead stands where it is printed (Mozart, K. 155)") { sameHeads ("ms_mozart_k155_movement1"); }
+TEST ("Redrawn: every notehead stands where it is printed (Webern, Op. 16 No. 2)") { sameHeads ("ms_webern_webern_dormi_jesu_op_16_no_2"); }
+TEST ("Redrawn: every notehead stands where it is printed (Bach, LilyPond)") { sameHeads ("ly_bach_bwv187.7"); }
+TEST ("Redrawn: every notehead stands where it is printed (transposing orchestra)") { sameHeads ("ms_orchestra_transposed"); }
+TEST ("Redrawn: every notehead stands where it is printed (a part in the bass clef, not shown in the first line)") { sameHeads ("ms_rests"); }
+TEST ("Redrawn: two time signatures side by side, once in each of three staves")
+{
+    const auto c = convertPdf (fixture ("ms_alternating.pdf"));
+    int six = 0, nine = 0;
+    for (const auto& s : reprint (c.read.score, 0).symbols) { six += s.name == "timeSig6"; nine += s.name == "timeSig9"; }
+    CHECK_EQ (six, 3);
+    CHECK_EQ (nine, 3);
+    sameHeads ("ms_alternating");
+}
+TEST ("Redrawn: beats written dotted or plain get no 3, as on the page")
+{
+    const auto c = convertPdf (fixture ("ms_dotted_or_plain.pdf"));
+    int threes = 0, eight = 0, common = 0;
+    for (const auto& s : reprint (c.read.score, 0).symbols) { threes += s.name == "tuplet3"; eight += s.name == "timeSig8"; common += s.name == "timeSigCommon"; }
+    CHECK_EQ (threes, 0);
+    CHECK_EQ (eight, 3);
+    CHECK_EQ (common, 3);
+    sameHeads ("ms_dotted_or_plain");
+}
+
+TEST ("A note read a step too high is redrawn a step too high")
+{
+    auto c = convertPdf (fixture ("ms_piano_things.pdf"));
+    const auto before = reprint (c.read.score, 0);
+    auto& n = c.read.score.parts[0].measures[0].events[0].notes[0];
+    n.pitch.step += 1;
+    const auto after = reprint (c.read.score, 0);
+    CHECK_EQ (before.symbols.size(), after.symbols.size());
+    int moved = 0;
+    for (size_t i = 0; i < std::min (before.symbols.size(), after.symbols.size()); ++i)
+        if (std::abs (before.symbols[i].y - after.symbols[i].y) > 1e-6)
+        {
+            ++moved;
+            CHECK (std::abs (before.symbols[i].y - after.symbols[i].y - before.symbols[i].space * 0.5) < 1e-6);
+        }
+    CHECK_EQ (moved, 1);
+}

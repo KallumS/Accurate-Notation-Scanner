@@ -156,6 +156,17 @@ const char* smuflName (unsigned codepoint)
     return it == t.end() ? "" : it->second;
 }
 
+unsigned codepoint (const std::string& smuflName)
+{
+    static const auto table = [] {
+        std::unordered_map<std::string, unsigned> t;
+        for (const auto& e : smufl) t.emplace (e.name, e.codepoint);
+        return t;
+    }();
+    const auto it = table.find (smuflName);
+    return it == table.end() ? 0 : it->second;
+}
+
 bool isSmuflName (const std::string& name) { return allNames().count (name) > 0; }
 
 std::string fromLilyPond (const std::string& glyphName)
@@ -184,6 +195,7 @@ Naming name (const std::string& fontName, unsigned unicode, const std::string& g
                    || contains (font, "lilyjazz") || contains (font, "lilypond");
     if (lily)
     {
+        out.lilyPond = true;
         out.name = fromLilyPond (glyphName);
         return out;
     }

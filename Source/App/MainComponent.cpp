@@ -15,8 +15,12 @@ juce::String verdictText (const Job& j)
     if (! j.done) return "Reading" + juce::String::fromUTF8 ("\xe2\x80\xa6");
     switch (j.result.verdict)
     {
-        case Conversion::Clean: return "Every bar checked out";
+        case Conversion::Clean: return "Passed every check";
         case Conversion::WithIssues:
+            if (const auto missing = j.result.pagesMissing(); ! missing.empty())   // short: the list is narrow
+                return missing.size() == 1 ? "Incomplete: page " + juce::String (missing.front() + 1)
+                                           : "Incomplete: " + juce::String (missing.size()) + " pages";
+            if (j.result.read.barsWithIssues == 0) return "Some things need a look";
             return j.result.read.barsWithIssues == 1 ? juce::String ("1 bar needs a look")
                                                      : juce::String (j.result.read.barsWithIssues) + " bars need a look";
         case Conversion::Rejected: break;
@@ -42,7 +46,7 @@ enum MenuIds
 {
     menuOpen = 1, menuSave, menuExportMidi, menuSaveAll, menuReveal, menuNoterator,
     menuChords, menuPrevPage, menuNextPage, menuSizeBigger, menuSizeSmaller, menuSizeActual,
-    menuPlay,
+    menuPlay, menuCompare, menuNextIssue, menuPrevIssue,
     menuScaleBase = 100
 };
 
@@ -67,43 +71,73 @@ juce::Font font (float size, bool bold = false)
 
 void PagePreview::show (Job* j, int p, int sel)
 {
-    if (j != job || p != page) image = {};
+    if (j != job || p != page) { image = {}; reading = {}; }
     job = j; page = p; selected = sel;
     repaint();
 }
 
+const PageVerdict* PagePreview::pageRead() const
+{
+    if (job == nullptr || ! job->done || page < 0 || static_cast<size_t> (page) >= job->result.read.pages.size()) return nullptr;
+    const auto& p = job->result.read.pages[static_cast<size_t> (page)];
+    return p.width > 0 && p.height > 0 ? &p : nullptr;
+}
+
+double PagePreview::scale() const
+{
+    const auto* p = pageRead();
+    return p == nullptr ? 1.0 : static_cast<double> (columnWidth (static_cast<float> (getWidth()))) / p->width;
+}
+
+int PagePreview::viewY (double pageY) const { return juce::roundToInt (margin + pageY * scale()); }
+
+int PagePreview::columnLeft (int column) const
+{
+    return margin + juce::roundToInt (static_cast<float> (column) * (columnWidth (static_cast<float> (getWidth())) + static_cast<float> (margin)));
+}
+
+juce::Rectangle<float> PagePreview::onView (const Box& b, int column) const
+{
+    const double s = scale();
+    const auto left = static_cast<float> (columnLeft (column));
+    return { left + static_cast<float> (b.x0 * s), static_cast<float> (margin) + static_cast<float> (b.y0 * s), static_cast<float> (b.width() * s), static_cast<float> (b.height() * s) };
+}
+
 int PagePreview::preferredHeight (int width) const
 {
-    if (job == nullptr || ! job->done || job->result.read.pages.empty()) return 400;
-    // Page sizes are not kept; A4 and Letter are both close to 1.3.
-    return static_cast<int> (width * 1.35);
+    const auto* p = pageRead();
+    if (p == nullptr) return 400;
+    return juce::roundToInt (margin + columnWidth (static_cast<float> (width)) * static_cast<float> (p->height / p->width)) + margin + 4;
+}
+
+void PagePreview::setCompare (bool on)
+{
+    compare = on;
+    image = {};
+    reading = {};
+    repaint();
 }
 
 void PagePreview::render()
 {
     image = {};
-    if (job == nullptr || ! job->done || getWidth() < 10) return;
-    const float pixels = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
-                       ? static_cast<float> (juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale) : 1.0f;
-    // First a cheap render to learn the page's width.
+    const auto* p = pageRead();
+    if (p == nullptr || getWidth() < 60) return;
+    const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    const double pixels = (display != nullptr ? display->scale : 1.0) * scale();
     std::string err;
-    const auto& pages = job->result.read.pages;
-    const int turns = page >= 0 && static_cast<size_t> (page) < pages.size() ? pages[static_cast<size_t> (page)].quarterTurns : 0;
-    auto probe = renderPage (job->pdf.getFullPathName().toStdString(), page, 0.1, &err, turns);
-    if (probe.width <= 0) return;
-    const double pageWidth = probe.width / 0.1;
-    scale = (getWidth() - 24) / pageWidth;
-    auto img = renderPage (job->pdf.getFullPathName().toStdString(), page, scale * pixels, &err, turns);
+    auto img = renderPage (job->pdf.getFullPathName().toStdString(), page, pixels, &err, p->quarterTurns);
     if (img.width <= 0) return;
     juce::Image out (juce::Image::RGB, img.width, img.height, false);
     juce::Image::BitmapData bd (out, juce::Image::BitmapData::writeOnly);
     for (int y = 0; y < img.height; ++y)
         for (int x = 0; x < img.width; ++x)
         {
-            const auto* s = &img.rgb[(static_cast<size_t> (y) * static_cast<size_t> (img.width) + static_cast<size_t> (x)) * 3];
-            bd.setPixelColour (x, y, juce::Colour (s[0], s[1], s[2]));
+            const auto* c = &img.rgb[(static_cast<size_t> (y) * static_cast<size_t> (img.width) + static_cast<size_t> (x)) * 3];
+            bd.setPixelColour (x, y, juce::Colour (c[0], c[1], c[2]));
         }
     image = out;
+    if (compare) reading = painter.draw (reprint (job->result.read.score, page), p->width, p->height, pixels);
 }
 
 void PagePreview::paint (juce::Graphics& g)
@@ -120,21 +154,25 @@ void PagePreview::paint (juce::Graphics& g)
     if (image.isNull()) render();
     if (image.isNull()) return;
 
-    const float pixels = static_cast<float> (image.getWidth()) / static_cast<float> (getWidth() - 24);
-    const juce::Rectangle<float> area (12.0f, 12.0f, image.getWidth() / pixels, image.getHeight() / pixels);
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.fillRect (area.translated (2, 3));
-    g.setOpacity (1.0f);
-    g.drawImage (image, area);
+    const auto* pageNow = pageRead();
+    if (pageNow == nullptr) return;
+    const double pageScale = scale();
+    const Box whole { 0, 0, pageNow->width, pageNow->height };
+    const auto area = onView (whole, 0);
+    const int columns = compare ? 2 : 1;
+    for (int column = 0; column < columns; ++column)
+    {
+        const auto r = onView (whole, column);
+        g.setColour (juce::Colours::black.withAlpha (0.4f));
+        g.fillRect (r.translated (2, 3));
+        g.setOpacity (1.0f);
+        g.drawImage (column == 0 ? image : reading, r);
+    }
 
     // The bar being played.
+    g.setColour (theme::accent.withAlpha (0.28f));
     for (const auto& b : playing)
-    {
-        const juce::Rectangle<float> r (area.getX() + static_cast<float> (b.x0 * scale), area.getY() + static_cast<float> (b.y0 * scale),
-                                        static_cast<float> (b.width() * scale), static_cast<float> (b.height() * scale));
-        g.setColour (theme::accent.withAlpha (0.28f));
-        g.fillRect (r);
-    }
+        for (int column = 0; column < columns; ++column) g.fillRect (onView (b, column));
 
     // The chords each bar outlines, above its first staff.
     if (chords && ! job->result.read.score.parts.empty())
@@ -162,8 +200,8 @@ void PagePreview::paint (juce::Graphics& g)
             if (length <= Fraction (0) && m.time) length = m.time->length();
             const double share = length > Fraction (0) ? (ch.offset / length).value() : 0.0;
             const auto text = juce::String::fromUTF8 (ch.name.c_str());
-            float x = area.getX() + static_cast<float> ((place->box.x0 + share * place->box.width()) * scale) + 3.0f;
-            const float y = area.getY() + static_cast<float> (place->box.y0 * scale) - 18.0f;
+            float x = area.getX() + static_cast<float> ((place->box.x0 + share * place->box.width()) * pageScale) + 3.0f;
+            const float y = area.getY() + static_cast<float> (place->box.y0 * pageScale) - 18.0f;
             const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 8.0f;
             auto& edge = rightEdge[juce::roundToInt (y)];
             x = std::max (x, edge + 3.0f);
@@ -182,13 +220,26 @@ void PagePreview::paint (juce::Graphics& g)
         const auto& is = issues[i];
         if (is.page != page || is.box.empty() || is.level == Issue::Info) continue;
         if (is.box.width() > 400 && is.box.height() > 400) continue;   // a whole page
-        const juce::Rectangle<float> r (area.getX() + static_cast<float> (is.box.x0 * scale), area.getY() + static_cast<float> (is.box.y0 * scale),
-                                        static_cast<float> (is.box.width() * scale), static_cast<float> (is.box.height() * scale));
         const bool sel = static_cast<int> (i) == selected;
-        g.setColour ((sel ? theme::accent : theme::warn).withAlpha (0.18f));
-        g.fillRect (r);
-        g.setColour (sel ? juce::Colour (0xffB8A800) : theme::warn);
-        g.drawRect (r, sel ? 2.5f : 1.5f);
+        const auto edge = sel ? juce::Colour (0xffB8A800) : theme::warn;
+        for (int column = 0; column < columns; ++column)
+        {
+            const auto r = onView (is.box, column);
+            // Where the very notes are known, they are ringed and the bar is only tinted (0018).
+            g.setColour ((sel ? theme::accent : theme::warn).withAlpha (is.at.empty() ? 0.18f : 0.10f));
+            g.fillRect (r);
+            g.setColour (edge.withAlpha (is.at.empty() || sel ? 1.0f : 0.5f));
+            g.drawRect (r, is.at.empty() && sel ? 2.5f : is.at.empty() ? 1.5f : 1.0f);
+            for (const auto& note : is.at)
+            {
+                if (note.empty()) continue;
+                const auto ring = onView (note, column).expanded (3.0f);
+                g.setColour ((sel ? theme::accent : theme::warn).withAlpha (0.25f));
+                g.fillRoundedRectangle (ring, 5.0f);
+                g.setColour (edge);
+                g.drawRoundedRectangle (ring, 5.0f, sel ? 2.2f : 1.5f);
+            }
+        }
     }
 }
 
@@ -196,14 +247,19 @@ void PagePreview::mouseUp (const juce::MouseEvent& e)
 {
     if (job == nullptr || ! job->done || ! onIssueClicked) return;
     const auto& issues = job->result.read.issues;
+    int found = -1;
     for (size_t i = 0; i < issues.size(); ++i)
     {
         const auto& is = issues[i];
         if (is.page != page || is.box.empty()) continue;
-        const juce::Rectangle<float> r (12.0f + static_cast<float> (is.box.x0 * scale), 12.0f + static_cast<float> (is.box.y0 * scale),
-                                        static_cast<float> (is.box.width() * scale), static_cast<float> (is.box.height() * scale));
-        if (r.contains (e.position)) { onIssueClicked (static_cast<int> (i)); return; }
+        for (int column = 0; column < (compare ? 2 : 1); ++column)
+        {
+            for (const auto& note : is.at)   // a ringed note before the bar around it
+                if (onView (note, column).expanded (3.0f).contains (e.position)) { onIssueClicked (static_cast<int> (i)); return; }
+            if (found < 0 && onView (is.box, column).contains (e.position)) found = static_cast<int> (i);
+        }
     }
+    if (found >= 0) onIssueClicked (found);
 }
 
 // ===========================================================================
@@ -219,6 +275,9 @@ MainComponent::MainComponent()
     chordsButton.setTooltip ("Name the chords each bar outlines, above the bar (an analysis of the notes, not read from the page)");
     chordsButton.onClick = [this] { setChords (chordsButton.getToggleState()); };
     addAndMakeVisible (chordsButton);
+    compareButton.setClickingTogglesState (true);
+    compareButton.onClick = [this] { setCompare (compareButton.getToggleState()); };
+    addAndMakeVisible (compareButton);
     midiButton.onClick = [this] { exportMidi(); };
     addAndMakeVisible (fileList);
     addAndMakeVisible (issueList);
@@ -266,6 +325,7 @@ MainComponent::MainComponent()
         for (auto s : interfaceScales())
             if (std::abs (s - scale) < 0.01f) juce::Desktop::getInstance().setGlobalScaleFactor (s);
         setChords (p->getBoolValue ("chords", false));
+        setCompare (p->getBoolValue ("compare", false));
     }
     readSystemSettings();
     settingsWatch.startTimer (1500);
@@ -301,6 +361,43 @@ void MainComponent::setChords (bool on)
     preview.showChords (on);
     if (auto* p = settings.getUserSettings()) p->setValue ("chords", on);
     menuItemsChanged();
+}
+
+void MainComponent::setCompare (bool on, bool remember)
+{
+    compareButton.setToggleState (on, juce::dontSendNotification);
+    compareButton.setTooltip (on ? "The page as it was read is drawn beside the page as printed. Click to show the printed page alone."
+                                 : "Draw the page as it was read beside the page as printed, to check one against the other");
+    preview.setCompare (on);
+    if (auto* p = settings.getUserSettings(); p != nullptr && remember) p->setValue ("compare", on);
+    menuItemsChanged();
+    resized();
+    repaint();
+    if (currentIssue >= 0) showIssue (currentIssue);   // keep it in view
+}
+
+bool MainComponent::listShown() const
+{
+    // Two pages need the width: below 1500 points the files step aside.
+    return ! compareButton.getToggleState() || static_cast<float> (getWidth()) * juce::Desktop::getInstance().getGlobalScaleFactor() >= 1500.0f;
+}
+
+int MainComponent::nextIssue (int step) const
+{
+    auto* j = job();
+    if (j == nullptr || ! j->done) return -1;
+    const auto& issues = j->result.read.issues;
+    // From the chosen one; with none chosen, from the page on show. In the order of the pages and bars.
+    std::vector<int> order;
+    for (size_t i = 0; i < issues.size(); ++i)
+        if (issues[i].level != Issue::Info && issues[i].page >= 0 && ! issues[i].box.empty()) order.push_back (static_cast<int> (i));
+    auto place = [&] (int i) { const auto& is = issues[static_cast<size_t> (i)]; return std::make_tuple (is.page, is.measureIndex, is.part, i); };
+    std::sort (order.begin(), order.end(), [&] (int a, int b) { return place (a) < place (b); });
+    const bool chosen = currentIssue >= 0 && currentIssue < static_cast<int> (issues.size());
+    const auto here = chosen ? place (currentIssue) : std::make_tuple (currentPage, step > 0 ? -2 : -1, step > 0 ? -2 : -1, -1);
+    if (step > 0) { for (int i : order) if (place (i) > here) return i; }
+    else for (auto it = order.rbegin(); it != order.rend(); ++it) if (place (*it) < here) return *it;
+    return -1;
 }
 
 const std::vector<float>& MainComponent::interfaceScales()
@@ -392,7 +489,11 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     }
     else if (index == 1)
     {
+        item (menuCompare, "Compare with Reading", "Cmd+R", true, compareButton.getToggleState());
         item (menuChords, "Show Chords", "Cmd+K", true, chordsButton.getToggleState());
+        m.addSeparator();
+        item (menuNextIssue, "Next Place to Check", "Cmd+G", nextIssue (1) >= 0);
+        item (menuPrevIssue, "Previous Place to Check", "Cmd+Shift+G", nextIssue (-1) >= 0);
         m.addSeparator();
         item (menuPrevPage, "Previous Page", "Cmd+[", prevPage.isEnabled());
         item (menuNextPage, "Next Page", "Cmd+]", nextPage.isEnabled());
@@ -432,6 +533,9 @@ void MainComponent::menuItemSelected (int id, int)
         case menuReveal: revealButton.triggerClick(); break;
         case menuNoterator: openInNoterator(); break;
         case menuChords: setChords (! chordsButton.getToggleState()); break;
+        case menuCompare: setCompare (! compareButton.getToggleState()); break;
+        case menuNextIssue: showIssue (nextIssue (1)); break;
+        case menuPrevIssue: showIssue (nextIssue (-1)); break;
         case menuPrevPage: prevPage.triggerClick(); break;
         case menuNextPage: nextPage.triggerClick(); break;
         case menuSizeBigger: setInterfaceScale (scales[std::min (at + 1, scales.size() - 1)]); break;
@@ -543,8 +647,9 @@ void MainComponent::showIssue (int issue)
     if (is.page >= 0) currentPage = is.page;
     issueList.selectRow (issue, true, true);
     refresh();
+    issueList.scrollToEnsureRowIsOnscreen (issue);   // the list may have just changed height
     // scroll the bar into view
-    const int y = static_cast<int> (is.box.y0 * (preview.getWidth() - 24) / 595.0);
+    const int y = preview.viewY (is.box.y0);
     viewport.setViewPosition (0, juce::jmax (0, y - viewport.getHeight() / 3));
 }
 
@@ -581,6 +686,15 @@ void MainComponent::paint (juce::Graphics& g)
         }
     }
 
+    if (viewport.isVisible() && compareButton.getToggleState())
+    {
+        g.setColour (theme::text);
+        g.setFont (font (14, true));
+        for (int column = 0; column < 2; ++column)
+            g.drawText (column == 0 ? "As printed" : "As read", viewport.getX() + preview.columnLeft (column), viewport.getY() - captionHeight, 160, captionHeight,
+                        juce::Justification::centredLeft);
+    }
+
     if (jobs.isEmpty() || dragging)
     {
         auto area = getLocalBounds().withTrimmedTop (toolbarHeight).reduced (40);
@@ -611,7 +725,7 @@ void MainComponent::resized()
         };
         std::vector<juce::TextButton*> left { &openButton, &saveButton, &midiButton, &saveAllButton, &revealButton };
         if (noteratorButton.isVisible()) left.push_back (&noteratorButton);
-        const std::vector<juce::TextButton*> right { &chordsButton, &playButton };
+        const std::vector<juce::TextButton*> right { &compareButton, &chordsButton, &playButton };
         const int gap = 12, h = 36, margin = 12, avail = getWidth() - 2 * margin;
         int rightWidth = 0;
         for (auto* b : right) rightWidth += widthOf (*b) + gap;
@@ -623,7 +737,7 @@ void MainComponent::resized()
             b->setBounds (x, y, w, h);
             x += w + gap;
         }
-        // Chords and Play at the right of the first row, or of the next one if they no longer fit
+        // Compare, Chords and Play at the right of the first row, or of the next one if they no longer fit
         int rx = getWidth() - margin, ry = 10;
         if (y == 10 && x + rightWidth > getWidth() - margin) ry = y + h + gap;
         else if (y > 10 && x + rightWidth <= getWidth() - margin) ry = y;
@@ -639,7 +753,7 @@ void MainComponent::resized()
     }
 
     auto bounds = getLocalBounds().withTrimmedTop (toolbarHeight);
-    listWidth = juce::jlimit (150, 320, getWidth() / 4);
+    listWidth = listShown() ? juce::jlimit (150, 320, getWidth() / 4) : 0;
 
     // The header grows with its text instead of cutting it short.
     if (auto* j = job())
@@ -654,15 +768,15 @@ void MainComponent::resized()
         headerHeight = 16 + 24 + 18 * summaryLines + (whoLines > 0 ? 2 + 17 * whoLines : 0);
     }
     const bool empty = jobs.isEmpty();
-    fileList.setVisible (! empty);
+    fileList.setVisible (! empty && listShown());
     issueList.setVisible (! empty);
     viewport.setVisible (! empty);
     prevPage.setVisible (! empty);
     nextPage.setVisible (! empty);
     if (empty) return;
 
-    auto left = bounds.removeFromLeft (listWidth);
-    fileList.setBounds (left.reduced (10));
+    const auto left = bounds.removeFromLeft (listWidth);
+    if (listShown()) fileList.setBounds (left.reduced (10));
 
     auto header = bounds.removeFromTop (headerHeight);
     auto nav = header.reduced (16, 6).removeFromTop (28).removeFromRight (64);
@@ -672,11 +786,14 @@ void MainComponent::resized()
 
     auto* j = job();
     const int issues = j != nullptr && j->done ? static_cast<int> (j->result.read.issues.size()) : 0;
-    const int issueHeight = issues == 0 ? 0 : juce::jmin (180, 8 + issues * issueList.getRowHeight());
+    const int issueHeight = issues == 0 ? 0 : juce::jmin (180, 8 + issues * issueList.getRowHeight(),
+                                                                // the music keeps most of a small window; two rows always show
+                                                                juce::jmax (8 + 2 * issueList.getRowHeight(), bounds.getHeight() * 3 / 10));
     // the bars that need a look above the page, not along the window's
     // bottom edge, which is often below the screen (decision 0014)
     issueList.setBounds (bounds.removeFromTop (issueHeight).reduced (10, 4));
     issueList.setVisible (issues > 0);
+    if (compareButton.getToggleState()) bounds.removeFromTop (captionHeight);
     viewport.setBounds (bounds.reduced (10, 4));
     const int w = viewport.getWidth() - viewport.getScrollBarThickness();
     preview.setSize (w, preview.preferredHeight (w));
@@ -795,6 +912,11 @@ void MainComponent::IssueModel::listBoxItemClicked (int row, const juce::MouseEv
     owner.showIssue (row);
 }
 
+void MainComponent::IssueModel::selectedRowsChanged (int row)
+{
+    if (row >= 0 && row != owner.currentIssue) owner.showIssue (row);
+}
+
 void MainComponent::saveCurrent()
 {
     auto* j = job();
@@ -814,34 +936,77 @@ void MainComponent::saveCurrent()
                           });
 }
 
+// Every converted score once: of a PDF opened twice, the later reading.
+std::vector<Job*> MainComponent::jobsToSave() const
+{
+    std::vector<Job*> out;
+    for (auto* j : jobs)
+    {
+        if (! j->done || j->result.musicXml.empty()) continue;
+        const auto same = std::find_if (out.begin(), out.end(), [j] (const Job* o) { return o->pdf == j->pdf; });
+        if (same != out.end()) *same = j;
+        else out.push_back (j);
+    }
+    return out;
+}
+
 void MainComponent::saveAll()
 {
-    int count = 0;
-    for (auto* j : jobs)
-        if (j->done && ! j->result.musicXml.empty()) ++count;
+    const auto toSave = jobsToSave();
+    const auto count = static_cast<int> (toSave.size());
+    juce::StringArray there;   // files already where these would go
+    for (auto* j : toSave)
+    {
+        const auto f = j->pdf.withFileExtension ("musicxml");
+        if (f.exists()) there.add (f.getFileName());
+    }
     if (count == 0) return;
-    auto options = juce::MessageBoxOptions()
-                       .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                       .withTitle ("Save " + juce::String (count) + (count == 1 ? " MusicXML file" : " MusicXML files") + " next to the PDFs?")
-                       .withMessage ("Each is saved in its PDF's folder, with the same name. A file already there with that name is replaced.")
-                       .withButton ("Save")
-                       .withButton ("Cancel");
-    juce::AlertWindow::showAsync (options, [this] (int result) {
-        if (result != 1) return;
-        int failed = 0;
-        for (auto* j : jobs)
-        {
-            if (! j->done || j->result.musicXml.empty()) continue;
-            const auto f = j->pdf.withFileExtension ("musicxml");
-            if (f.replaceWithText (juce::String::fromUTF8 (j->result.musicXml.c_str()), false, false, "\n")) j->saved = f;
-            else ++failed;
-        }
-        if (failed > 0)
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                    juce::String (failed) + ui (failed == 1 ? " file couldn\xe2\x80\x99t be saved." : " files couldn\xe2\x80\x99t be saved."),
-                                                    "Check that their folders can be written to, or save them one at a time.");
-        refresh();
-    });
+
+    auto message = juce::String::fromUTF8 ("Each is saved in its PDF\xe2\x80\x99s folder, with the same name.");
+    if (! there.isEmpty())
+    {
+        const int shown = juce::jmin (6, there.size());
+        message << "\n\n" << (there.size() == 1 ? juce::String ("1 file is") : juce::String (there.size()) + " files are") << " already there:\n"
+                << there.joinIntoString ("\n", 0, shown);
+        if (there.size() > shown) message << "\nand " << juce::String (there.size() - shown) << " more";
+        message << ui ("\n\nKeep Both saves the new one under another name. Replace loses any changes made to the file that is there.");
+    }
+
+    // four answers: more than JUCE's ready-made boxes hold
+    auto* box = new juce::AlertWindow ("Save " + juce::String (count) + (count == 1 ? " MusicXML file" : " MusicXML files") + " next to the PDFs?",
+                                       message, juce::MessageBoxIconType::QuestionIcon, this);
+    if (there.isEmpty())
+        box->addButton ("Save", static_cast<int> (IfThere::Skip), juce::KeyPress (juce::KeyPress::returnKey));
+    else
+    {
+        box->addButton ("Keep Both", static_cast<int> (IfThere::KeepBoth), juce::KeyPress (juce::KeyPress::returnKey));
+        box->addButton ("Skip", static_cast<int> (IfThere::Skip));
+        box->addButton ("Replace", static_cast<int> (IfThere::Replace));
+    }
+    box->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<MainComponent> safe (this);
+    box->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int answer) {
+        if (answer != 0 && safe != nullptr) safe->saveAllAs (static_cast<IfThere> (answer));
+    }), true);
+}
+
+void MainComponent::saveAllAs (IfThere ifThere)
+{
+    int failed = 0;
+    for (auto* j : jobsToSave())
+    {
+        auto f = j->pdf.withFileExtension ("musicxml");
+        // looked at again now: a file can have appeared since the question
+        if (f.exists() && ifThere == IfThere::Skip) continue;
+        if (f.exists() && ifThere == IfThere::KeepBoth) f = f.getNonexistentSibling();
+        if (f.replaceWithText (juce::String::fromUTF8 (j->result.musicXml.c_str()), false, false, "\n")) j->saved = f;
+        else ++failed;
+    }
+    if (failed > 0)
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                juce::String (failed) + ui (failed == 1 ? " file couldn\xe2\x80\x99t be saved." : " files couldn\xe2\x80\x99t be saved."),
+                                                "Check that their folders can be written to, or save them one at a time.");
+    refresh();
 }
 
 juce::File MainComponent::noteratorApp() const
@@ -888,6 +1053,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (lower == 'o') { menuItemSelected (menuOpen, 0); return true; }
         if (lower == 's') { menuItemSelected (mods.isShiftDown() ? menuSaveAll : menuSave, 0); return true; }
         if (lower == 'e') { menuItemSelected (menuExportMidi, 0); return true; }
+        if (lower == 'r') { menuItemSelected (menuCompare, 0); return true; }
+        if (lower == 'g') { menuItemSelected (mods.isShiftDown() ? menuPrevIssue : menuNextIssue, 0); return true; }
         if (lower == 'k') { menuItemSelected (menuChords, 0); return true; }
         if (code == '[') { menuItemSelected (menuPrevPage, 0); return true; }
         if (code == ']') { menuItemSelected (menuNextPage, 0); return true; }
@@ -966,7 +1133,7 @@ void MainComponent::timerCallback()
     // keep the bar in view
     double top = 1e9;
     for (const auto& b : boxes) top = std::min (top, b.y0);
-    const int y = static_cast<int> (top * preview.scaleToView());
+    const int y = preview.viewY (top);
     if (y < viewport.getViewPositionY() || y > viewport.getViewPositionY() + viewport.getHeight() * 2 / 3)
         viewport.setViewPosition (0, juce::jmax (0, y - viewport.getHeight() / 4));
 }

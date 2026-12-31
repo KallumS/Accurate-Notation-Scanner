@@ -12,16 +12,21 @@
   the MIDI is the truth: every note's pitch, onset and length.
 
 Results go to OUT/results.jsonl (one line per piece) and a summary is
-printed: notes matched, bars identical, and - the number that matters
-most (decision 0002) - bars that were wrong but not marked.
+printed (tools/marks.py): first the number that matters most (decision
+0002), bars that were wrong with no mark on them; then recall, precision and
+the rest.
 """
-import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, warnings
+import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, warnings, zipfile
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 warnings.filterwarnings("ignore")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+from truth import correct
 SCANNER = os.environ.get("ANS_SCANNER", os.path.join(ROOT, "build-core", "notation-scan"))
+MSCORE = os.environ.get("ANS_MSCORE", "mscore3")   # MuseScore 3, or 4 (its own kind of PDF)
 SCORE_EXT = (".mscx", ".mscz", ".mxl", ".musicxml", ".xml", ".krn", ".abc")
 
 
@@ -47,12 +52,24 @@ def gather(paths, exts, limit):
     return out[:limit] if limit else out
 
 
+def sampled(files, count):
+    import random
+    return sorted(random.Random(1).sample(files, count)) if 0 < count < len(files) else files
+
+
 def name_of(path, base):
     rel = os.path.relpath(path, base) if base else os.path.basename(path)
     return rel.replace("/", "__").rsplit(".", 1)[0].replace(" ", "_")
 
 
 # ---------------------------------------------------------------- MuseScore
+
+def opens_everything():
+    """Whether this MuseScore opens files saved by 3.5 and later as they are."""
+    r = subprocess.run([MSCORE, "--version"], capture_output=True, text=True, timeout=300)
+    m = re.search(r"(\d+)\.(\d+)", r.stdout + r.stderr)
+    return bool(m) and (int(m[1]), int(m[2])) >= (3, 5)
+
 
 def openable_copy(f, workdir):
     """MuseScore 3.2 refuses files saved by 3.5 and later (format 3.02),
@@ -87,29 +104,50 @@ def engrave_musescore(files, out, jobs):
     copies = os.path.join(out, "copies")
     os.makedirs(copies, exist_ok=True)
     todo = []
+    as_is = opens_everything()
     for f, n in files:
-        f = openable_copy(f, copies)
+        if not as_is:
+            f = openable_copy(f, copies)
         pdf, truth = os.path.join(pdfdir, n + ".pdf"), os.path.join(pdfdir, n + ".truth.musicxml")
         if not (os.path.exists(pdf) and os.path.exists(truth)) and not os.path.exists(os.path.join(pdfdir, n + ".failed")):
             todo.append((f, n, pdf, truth))
-    batches = [todo[i:i + 1] for i in range(0, len(todo), 1)]
 
     def run(batch):
         job = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
         json.dump([{"in": f, "out": [pdf, truth]} for f, n, pdf, truth in batch], job)
         job.close()
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        env = dict(os.environ)
+        if sys.platform != "darwin":   # MuseScore for the Mac has no such plugin, and shows no window for a job
+            env["QT_QPA_PLATFORM"] = "offscreen"
         try:
-            subprocess.run(["mscore3", "-j", job.name], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+            subprocess.run([MSCORE, "-j", job.name], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240 + 30 * len(batch))
         except subprocess.TimeoutExpired:
             pass
         os.unlink(job.name)
-        for f, n, pdf, truth in batch:
-            if not (os.path.exists(pdf) and os.path.exists(truth)):
-                open(os.path.join(pdfdir, n + ".failed"), "w").close()
 
+    def missing():
+        return [t for t in todo if not (os.path.exists(t[2]) and os.path.exists(t[3]))]
+
+    # Several to a launch, for speed; one bad file can stop the rest of its
+    # batch, so what is still missing is then tried alone.
     with ThreadPoolExecutor(jobs) as ex:
-        list(ex.map(run, batches))
+        list(ex.map(run, [todo[i:i + 12] for i in range(0, len(todo), 12)]))
+        list(ex.map(run, [[t] for t in missing()]))
+    for f, n, pdf, truth in missing():
+        open(os.path.join(pdfdir, n + ".failed"), "w").close()
+    # The export's own mistakes about rests, put right from the score (0023); the export is kept.
+    for f, n in files:
+        exported, truth = os.path.join(pdfdir, n + ".exported.musicxml"), os.path.join(pdfdir, n + ".truth.musicxml")
+        if f.endswith((".mscx", ".mscz")) and os.path.exists(truth) and not os.path.exists(exported):
+            try:
+                tree = ET.parse(truth)
+                moved, timed, left = correct(f, tree)
+            except (ET.ParseError, ValueError, KeyError, StopIteration, zipfile.BadZipFile) as e:
+                print(f"  {n}: the export was left as it is ({type(e).__name__}: {e})", file=sys.stderr)
+                continue
+            shutil.copyfile(truth, exported)
+            if moved or timed:
+                tree.write(truth, encoding="UTF-8", xml_declaration=True)
     return [(n, os.path.join(pdfdir, n + ".pdf"), os.path.join(pdfdir, n + ".truth.musicxml")) for f, n in files
             if os.path.exists(os.path.join(pdfdir, n + ".truth.musicxml"))]
 
@@ -135,15 +173,10 @@ def check_musicxml(args):
         res = json.loads(c.stdout)
     except Exception:
         return {"name": name, "status": "compare-failed", "why": c.stderr.strip()[-200:]}
-    marked = {i["bar"] for i in rep.get("issues", []) if i["level"] != "info"}
-    wrong = set()
-    for p in res["problems"]:
-        if p.startswith("part") and " bar " in p:
-            wrong.add(int(p.split(" bar ")[1].split(":")[0]))
-    unmarked = sorted(b for b in wrong if not ({b - 1, b, b + 1} & marked))
+    from marks import coverage
     return {"name": name, "status": "read", "verdict": rep.get("verdict"), "matched": res["matched"], "total": res["total"],
-            "extra": res["extra"], "bars": res["bars"], "bars_same": res["bars_same"], "wrong_bars": len(wrong),
-            "unmarked": unmarked, "marked_bars": len(marked), "problems": res["problems"][:6]}
+            "extra": res["extra"], "bars": res["bars"], "bars_same": res["bars_same"], "exact": res["exact"],
+            "coverage": coverage(res, rep), "problems": res["problems"][:6]}
 
 
 # ---------------------------------------------------------------- LilyPond + MIDI
@@ -394,7 +427,7 @@ def summarise(results, mode):
     t = sum(r["total"] for r in read)
     m = sum(r["matched"] for r in read)
     clean = [r for r in read if r["verdict"] == "clean"]
-    clean_exact = [r for r in clean if r["matched"] == r["total"] and (r["extra"] == 0 or mode == "lilypond")]
+    clean_exact = [r for r in clean if r["matched"] == r["total"]]
     print(f"pieces: {len(results)}  read: {len(read)}  refused: {len(rejected)}  failed to compare: {len(failed)}")
     print(f"notes matched exactly: {m}/{t} ({100.0 * m / max(1, t):.2f}%)")
     if mode == "lilypond":
@@ -403,12 +436,10 @@ def summarise(results, mode):
         print(f"notes with the right pitch, in sequence (the MIDI plays staccato short, so lengths differ): {po}/{t} ({100.0 * po / max(1, t):.2f}%)")
         print(f"notes at exactly the right time from the start: {ex}/{t} ({100.0 * ex / max(1, t):.2f}%)")
     else:
-        b = sum(r["bars"] for r in read)
-        bs = sum(r["bars_same"] for r in read)
-        wb = sum(r["wrong_bars"] for r in read)
-        um = sum(len(r["unmarked"]) for r in read)
-        print(f"bars identical: {bs}/{b} ({100.0 * bs / max(1, b):.2f}%)   wrong bars: {wb}, of which NOT marked: {um}")
-    print(f"pieces reported 'every bar checked out': {len(clean)}, of which exactly right: {len(clean_exact)}")
+        from marks import report_lines
+        print("\n".join(report_lines(read)))
+    if mode == "lilypond":
+        print(f"pieces that passed every check: {len(clean)}, of which every note was matched: {len(clean_exact)}")
     return {"pieces": len(results), "read": len(read), "refused": len(rejected), "failed": len(failed), "notes": t, "matched": m}
 
 
@@ -421,6 +452,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--sample", type=int, default=0, help="this many files, chosen at random but the same ones each time")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--resume", action="store_true", help="keep the results a stopped run already has")
     ap.add_argument("--redo", default="", help="names (comma-separated) to engrave and check again, with --resume")
@@ -428,12 +460,12 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     base = os.path.commonpath([os.path.abspath(p) for p in a.inputs]) if len(a.inputs) > 1 else os.path.abspath(a.inputs[0])
     if a.mode == "musescore":
-        files = [(f, name_of(os.path.abspath(f), base)) for f in gather(a.inputs, SCORE_EXT, a.limit)]
+        files = [(f, name_of(os.path.abspath(f), base)) for f in sampled(gather(a.inputs, SCORE_EXT, a.limit), a.sample)]
         triples = engrave_musescore(files, a.out, max(1, a.jobs // 2))
         with ThreadPoolExecutor(a.jobs) as ex:
             results = list(ex.map(check_musicxml, triples))
     else:
-        files = [(f, name_of(os.path.abspath(f), base)) for f in gather(a.inputs, (".ly",), a.limit)]
+        files = [(f, name_of(os.path.abspath(f), base)) for f in sampled(gather(a.inputs, (".ly",), a.limit), a.sample)]
         d = os.path.join(a.out, "pdf")
         os.makedirs(d, exist_ok=True)
         redo = set(x for x in a.redo.split(",") if x)

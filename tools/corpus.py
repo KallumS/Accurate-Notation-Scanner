@@ -157,7 +157,7 @@ def main():
                 for p in res["problems"][:8]:
                     print("        " + p[:300])
         pct = 100.0 * tot["matched"] / tot["total"] if tot["total"] else 100
-        print(f"  TOTAL notes {tot['matched']}/{tot['total']} ({pct:.2f}%), extra {tot['extra']}, bars {tot['bars_same']}/{tot['bars']} identical")
+        print(f"  TOTAL notes {tot['matched']}/{tot['total']} ({pct:.2f}%), extra {tot['extra']} (precision {100.0 * tot['matched'] / max(1, tot['matched'] + tot['extra']):.2f}%), bars {tot['bars_same']}/{tot['bars']} identical")
         for k in grand:
             grand[k] += tot[k]
 

@@ -211,6 +211,7 @@ std::string toMusicXml (const Score& score)
                     xml::Writer::Attributes ta;
                     if (m.time->symbol == TimeSignature::Common) ta.push_back ({ "symbol", "common" });
                     if (m.time->symbol == TimeSignature::Cut) ta.push_back ({ "symbol", "cut" });
+                    if (! m.time->printed) ta.push_back ({ "print-object", "no" });
                     w.open ("time", ta);
                     w.leaf ("beats", m.time->beats);
                     w.leaf ("beat-type", m.time->beatType);
@@ -256,7 +257,13 @@ std::string toMusicXml (const Score& score)
                     directionDone[i] = true;
                     w.open ("direction", { { "placement", d.below ? "below" : "above" } });
                     w.open ("direction-type");
-                    if (! d.dynamics.empty())
+                    if (d.octaveShift != 0)
+                        w.empty ("octave-shift", { { "type", d.octaveStop ? "stop" : d.octaveShift > 0 ? "down" : "up" },
+                                                   { "size", std::to_string (7 * std::abs (d.octaveShift) + 1) } });
+                    else if (d.hairpin != 0)
+                        w.empty ("wedge", { { "type", d.hairpinStop ? "stop" : d.hairpin > 0 ? "crescendo" : "diminuendo" },
+                                            { "number", std::to_string (d.staff) } });
+                    else if (! d.dynamics.empty())
                     {
                         w.open ("dynamics");
                         if (d.dynamics.rfind ("other:", 0) == 0) w.leaf ("other-dynamics", d.dynamics.substr (6));
@@ -389,7 +396,11 @@ std::string toMusicXml (const Score& score)
                             }
                             if (tuplet)
                             {
-                                if (e.tuplet.start) w.empty ("tuplet", { { "type", "start" }, { "bracket", e.tuplet.bracket ? "yes" : "no" } });
+                                if (e.tuplet.start) 
+                                {
+                                    if (e.tuplet.shown) w.empty ("tuplet", { { "type", "start" }, { "bracket", e.tuplet.bracket ? "yes" : "no" } });
+                                    else w.empty ("tuplet", { { "type", "start" }, { "bracket", "no" }, { "show-number", "none" } });
+                                }
                                 if (e.tuplet.stop) w.empty ("tuplet", { { "type", "stop" } });
                             }
                             if (! arts.empty())

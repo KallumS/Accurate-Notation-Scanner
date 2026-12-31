@@ -1,5 +1,52 @@
 # How accurate it is
 
+## Now (2026-12-31)
+
+The four large collections, run whole and counted strictly: a wrong bar counts
+as marked only if the mark is on that bar of that part. "Before" is the reader
+of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
+
+| Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OpenScore Lieder | 1,349 | 89.68% → **97.49%** | 97.69% | 5.68% → **1.33%** | 5.31% |
+| OpenScore String Quartets | 132 | 91.92% → **99.07%** | 99.11% | 9.38% → **0.26%** | 2.21% |
+| Mozart piano sonatas | 58 | 96.56% → **99.11%** | 99.10% | 1.53% → **0.65%** | 7.84% |
+| Beethoven quartets | 70 | 97.34% → **99.82%** | 99.81% | 3.73% → **0.13%** | 2.29% |
+| **All four** (3.46 million notes) | 1,609 | 91.55% → **98.45%** | | 7.34% → **0.63%** | |
+
+- **The count was mended (0024), so these figures replace earlier ones and are not to be set
+  beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
+  96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,530 unmarked bars,
+  is the reader's work on rests (0023), but for a few bars from 0025 and 0026.
+- **The latest step is piano music in three and four voices (0027):** 96.75% → 98.45%. Staves with three voices:
+  72% → 26% of their bars wrong; four voices: 93% → 46%. Much of what is left there is marked.
+- **"Passed every check" is not proof:** 249 scores did, and 198 of them were exact.
+- **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
+  differently from the original. In those 71, notes right went from 72.8% to 94.3%, and unmarked
+  wrong bars from 5,120 to 912: still 29% of all the songs' unmarked wrong bars.
+- **What to expect from a song not seen before** (measured before 0027): 634 songs were kept aside while the rules for
+  ordinary mistakes, ties and rests were made (0021-0023). They read 94.2% of notes right, with
+  0.94% of bars wrong and unmarked (93.7% and 1.79% before those rules). One fault of the new rules
+  was found by looking at these songs, so they are no longer quite unseen; without its repair the
+  figure was 0.97%.
+- **Not every difference is a misreading.** Some songs' files write an ornament out in notes, or
+  give a tie to a voice that has already ended. They are counted as wrong all the same.
+- 3 songs and 5 quartets could not be compared and are not in the figures. The
+  version before could not be compared on 4 and 9, so its totals differ a little.
+- **Hairpins** (0019), on 57 scores kept back while the rules were made: 72.1% of
+  2,359 right in part, staff, kind, first and last beat; 10% not read.
+  **Dynamics** there: 86.7% of 6,416 right in part, staff and beat.
+- The LilyPond and small-set figures that follow are from the count before it was mended.
+- **LilyPond**, 93 short pieces of music21's corpus and random scores: 95.08% →
+  95.59%, none worse. One more (Weber's *Concertino*) is left out: musicxml2ly
+  makes 23,000 bars of it. Mutopia has not been run again.
+- **The same kind of pieces from MuseScore:** 98.37% → 99.04% (before 0027, which changed ten: seven better, three a little worse).
+- MuseScore 4, Dorico, Sibelius and Finale PDFs are still not measured.
+
+Everything below is from November, with the older, more generous count of marks.
+
+## November 2026
+
 Measured on 2026-11-09 by engraving large collections of real music into
 PDFs, reading the PDFs back with the app, and comparing every note with what
 the engraver was given. Nothing here was hand-picked: each collection was
@@ -15,6 +62,10 @@ That MusicXML is the truth. The app reads only the PDF; then
 
 A note counts as right only if all of those match. Voices and beaming are
 not compared (they are layout choices, not music).
+
+**These figures are recall**: how much of what was printed was read. Notes the
+reader added that were not printed do not lower the percentage (they do make
+their bar count as wrong).
 
 `tools/bigcorpus.py` runs a whole collection; `tools/flagcheck.py` counts the
 bars that were wrong **and not marked** - the errors a user would not be
@@ -41,6 +92,14 @@ or better, 116 are exact.
 
 ### What it marks, and what it does not
 
+**Read these as the best case.** They were counted generously: a wrong bar
+passed as marked if there was a mark on it, on the bar before or after, or on
+the same bars of any other instrument. So "marked" is too high and "not
+marked" too low, by an amount not known until the collections are run again.
+Since 2026-12-29 the scripts count only a mark on the same bar of the same
+part (`tools/marks.py`), and report the silent error rate first, then false
+warnings, recall, precision and F1.
+
 | Collection | Bars wrong | of which marked for you to check | not marked |
 | --- | ---: | ---: | ---: |
 | Lieder | 22,849 | 79% | 4,820 (2.0% of all bars) |
@@ -59,7 +118,7 @@ The unmarked errors, sampled (1,046 bars from 200 songs):
 | Wrong pitch | 7% | Almost all a knock-on of a tie: a tie carries an accidental over the barline. Since 2026-11-09 such bars are marked whenever the tie is the only reason for the accidental. |
 | Other | 18% | Rests, onsets of a second voice starting mid-bar, lengths. |
 
-### Files reported "every bar checked out"
+### Files that passed every check
 
 In the music21 corpus, 773 pieces were reported clean and 742 of them (96%)
 matched exactly.
@@ -109,7 +168,7 @@ and start. It is a looser truth than MuseScore's MusicXML:
 | Pieces 99% or better | 581 |
 | Pieces under 3,000 notes (1,394) | 86.0% |
 | Pieces of 3,000 notes or more (79: symphonies, concertos, opera) | 57.2% |
-| Pieces reported "every bar checked out" (392) | 96.3% |
+| Pieces that passed every check (392) | 96.3% |
 
 | Composer | Pieces | Notes | Right pitch, in sequence |
 | --- | ---: | ---: | ---: |

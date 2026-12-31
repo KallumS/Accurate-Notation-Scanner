@@ -1,0 +1,57 @@
+# 30 December 2026: rests, and the count itself
+
+Asked for: sort the 1,400 song bars wrong only in their rests, fix or mark the real misreadings;
+then stop the comparison losing its place, and give the figures again. Rules and figures are in
+decisions 0023 and 0024.
+
+- The 641 bars in the songs studied were sorted by cause. 414 were proven faults of the comparison
+  file: the composer's own score puts the rest on the staff where it is printed and read. Another
+  128 were one song, read wrongly, where the singer counts in C and the piano in 12/8.
+- The reader now settles whose a hanging rest is by which voice needs it, and gives a rest that
+  fills its bar the bar's real length.
+- The count was mended next: bars lined up for all parts at once, whole-bar rests as written,
+  MuseScore's rests put right from the score. Then four versions were counted again.
+- Looking at what got worse, not only at the total, found four faults of my own: a singer left in
+  2/4 while the piano changed to 6/8; a song whose bars alternate between 6/8 and 9/8 read as one of
+  them (-64 notes, now +1); six pieces whose export lacks bars, corrected against the wrong bar; and
+  two half-read bars passing as one bar cut in two.
+- Two made scores joined the tests. One of them showed that Compare drew a part in the treble clef
+  when its bass clef came while it was not printed. The saved file was right; the drawing is now too.
+- 96 tests pass, three of them new, and 12 for the comparison. Hairpins and dynamics are as they were.
+- The song kept in the small sets that got worse by one rest (*Aloha Oe*) reads as printed: its last
+  bar has three beats on the page and four in the file, by rests that are not printed.
+
+![Before and after](../rests-before-after.png)
+
+Still open: ties where two voices share a head; notes missing or added where voices cross staves.
+
+## Afterwards: songs that alternate between two time signatures (0025)
+
+- A search of all the PDFs found nine with two signatures side by side. Only two change between them; the
+  others give equal lengths, or count the same beats two ways (12/8 C), or belong to one part.
+- *Die Hirten*: 26 marked bars -> 7. The Berg quartet's nine short bars are found again.
+- All collections were counted again: one comparable piece changed, for the better. 99 tests pass, three
+  of them new.
+
+## 2026-12-31: 12/8 and C together (0026)
+
+- Each beat is dotted or plain; the staves together say which. *For Ever Mine* 41% -> 100% of notes,
+  *Le Balcon* 69% -> 84%.
+- On the way: with parts mixed together two answers often fitted (a voice "continued" in another part), so
+  ends and beginnings are matched part by part. Letting voices stop without a rest settled more bars but
+  left two wrong ones unmarked, so those answers are now marked.
+- All collections were counted again: only these two songs changed. 102 tests pass, three of them new.
+
+## 2026-12-31: piano in three and four voices (0027)
+
+- The cause was one thing: a third voice that comes and goes without rests was not allowed for.
+- Two sets of 150 pieces were used, the second kept back. It showed at once that a sonata with a misread time
+  signature had 138 good bars stretched, and that whole-bar rests in long bars were cut to four beats.
+- Marking every triplet nothing confirms caught 6 wrong bars and marked 661 right ones; only unequal ones are marked now.
+- The full count found a crash the sets had not: a staff with a grace note and nothing else. The made score has such a bar.
+- 14 "new" unmarked bars in a Schubert song are read as printed: the page has F where the original's file has E flat.
+- Notes right 96.75% -> 98.45%, unmarked wrong bars 4,530 -> 4,314. 104 tests pass, two of them new.
+
+![Before and after](../dense-piano-before-after.png)
+
+Still open: accidentals that push chords aside, clefs before crossing hands, ties on shared heads.

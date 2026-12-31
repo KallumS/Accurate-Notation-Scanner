@@ -26,6 +26,9 @@ namespace ans::glyphs
 // The SMuFL name at a code point, or "".
 const char* smuflName (unsigned codepoint);
 
+// The code point of a SMuFL name, or 0: for drawing it.
+unsigned codepoint (const std::string& smuflName);
+
 // True when the name is a SMuFL glyph name.
 bool isSmuflName (const std::string& name);
 
@@ -36,6 +39,7 @@ struct Naming
 {
     std::string name;            // the SMuFL name, or "" for ordinary text
     bool musicFontUnread = false; // a music font we recognise but cannot read
+    bool lilyPond = false;          // the font is one of LilyPond's own
 };
 
 // Names one character from what the PDF says about it: its font's name,

@@ -19,3 +19,16 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0012](0012-autocc-curves-in-playback.md) | AutoCC's controller curves in playback and MIDI export | Accepted |
 | [0013](0013-instruments-and-concert-pitch.md) | Instruments from the part names; transposing parts at concert pitch when the page shows them transposed | Accepted |
 | [0014](0014-apples-human-interface-guidelines.md) | The window follows Apple's Human Interface Guidelines, as the family does | Accepted |
+| [0015](0015-a-missing-page-is-said.md) | A score with a page missing is incomplete, and says so | Accepted |
+| [0016](0016-octave-lines-are-followed-or-marked.md) | Octave lines are followed, or marked | Accepted |
+| [0017](0017-timing-settled-over-the-whole-part.md) | Timing is settled over a whole part, or not at all | Accepted |
+| [0018](0018-the-reading-beside-the-print.md) | The reading beside the print; warnings name their notes; no percentages | Accepted |
+| [0019](0019-hairpins-begin-and-end-on-notes.md) | Hairpins begin and end on notes; marks belong to the staff above them | Accepted |
+| [0020](0020-what-belongs-to-a-system.md) | What belongs to a system is told by where it stands, when no line joins it | Accepted |
+| [0021](0021-ordinary-mistakes.md) | What two voices, a curve or a small note say is read from where they stand | Accepted |
+| [0022](0022-how-high-a-curve-arches.md) | How high a curve arches tells a tie from a slur when its ends do not | Accepted |
+| [0023](0023-whose-rest-and-how-long.md) | Whose a rest is, and how long, is told by the voices around it | Accepted |
+| [0024](0024-the-count-keeps-its-place.md) | The count keeps its place, and the engraver's file is checked against the score | Accepted |
+| [0025](0025-bars-that-change-between-two-times.md) | Bars that change between two time signatures take the one their voices fill | Accepted |
+| [0026](0026-beats-written-dotted-or-plain.md) | Where 12/8 and C stand together, each beat is dotted or plain by what fits | Accepted |
+| [0027](0027-voices-that-come-and-go.md) | A voice may begin or stop inside a bar; the reading with the fewest breaks is used | Accepted |

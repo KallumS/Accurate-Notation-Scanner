@@ -6,14 +6,15 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
                        │
                        ▼ Reader
         heads ─ stems ─ beams/flags ─ dots ─ accidentals ─▶ chords and rests
-        clefs, key and time signatures, ties, slurs, tuplets, dynamics,
+        clefs, key and time signatures, ties, slurs, tuplets, dynamics, hairpins,
         repeats and first/second endings (voltas)
         voices and onsets (a time grid shared by all staves of a system)
         the check: bars add up, voices fit, ties land, heads on lines
                        │
                        ▼
                 Score + Issues ──MusicXml──▶ .musicxml
-                       │      └──Midi (perform, playOrder)──▶ .mid, playback
+                       │      ├──Midi (perform, playOrder)──▶ .mid, playback
+                       │      └──Reprint──▶ the page as read, beside the print
                        │
                        ▼
         app: list of files, the page with marked bars, the issue list
@@ -35,9 +36,12 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   joins them into systems (a line, bracket or brace at their left), makes a
   braced group one part, and finds barlines: upright strokes spanning a
   staff exactly with no notehead at either end (pieces of one line joined).
+  What belongs to a system when no line joins it: 0020.
 - **Reader** does the music, staff by staff and bar by bar (see the
   comments at the top of `Reader.h`), then the whole-score passes: tie
-  consistency, multi-bar rests expanded, pickup bar, the bar check.
+  consistency (0021, 0022), octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, whose and how long the rests are (0023), bars that change between two time signatures (0025), beats written dotted or plain (0026), voices that begin or stop inside a bar (0027), the bar check.
+- **Reprint** draws a page again from the Score, as named symbols and lines
+  with places but no fonts, for looking at beside the print (0018).
 - **MusicXml** writes partwise MusicXML 4.0 with exact divisions.
 - **Instruments** names each part's instrument from its printed label
   (Noterator's table) and how it is written against how it sounds (0013).
@@ -51,15 +55,17 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   per part), `toMidiFile()` writes them; the app's player plays the same
   performance (0008, 0010).
 - **Convert** is the one call the app and the command line use; it also
-  writes the report JSON.
+  says which pages are missing (`pagesMissing()`, 0015) and writes the
+  report JSON.
 
 ## The app (`Source/App`, JUCE 8)
 
 One window (`MainComponent`): files on the left (converted two at a time on
 a thread pool), the chosen file's name, summary and instruments, the bars
 that need a look, then the page rendered by MuPDF with them outlined (and
-the chords, with Chords on). A toolbar that folds into rows, and a menu bar
-(File, View with Interface Size, Play). `Theme` holds the family's colours,
+the chords, with Chords on; and, with Compare on, the page as it was read
+beside it, drawn by `ReadingPainter` in Bravura, 0018). A toolbar that folds into rows, and a menu bar
+(File, View with Interface Size and the next place to check, Play). `Theme` holds the family's colours,
 focus ring and click rule; `SystemSettings` reads Increase Contrast (0014).
 `--screenshot` draws the window into a PNG for checking without a screen.
 
@@ -69,4 +75,8 @@ focus ring and click rule; `SystemSettings` reads Increase Contrast (0014).
 - `tools/corpus.py` - engraves the music21 corpus and random scores
   (`tools/randomscore.py`) with MuseScore 3 and LilyPond, reads them back,
   compares (`tools/compare.py`). `tools/flagcheck.py` lists wrong bars that
-  were not marked.
+  were not marked; `tools/marks.py` decides what counts as marked
+  (`Tests/test_marks.py`).
+- `tools/truth.py` puts right the rests MuseScore exports wrongly, from the score
+  itself; `tools/bigcorpus.py` uses it (0024, `Tests/test_compare.py`).
+- `Tests/cli.sh` - the command-line converter's files and exit statuses.

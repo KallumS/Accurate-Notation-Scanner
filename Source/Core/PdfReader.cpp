@@ -4,6 +4,7 @@
 #include "Shapes.h"
 
 #include <mupdf/fitz.h>
+#include <mupdf/pdf.h>
 
 #include <cmath>
 #include <cstring>
@@ -214,6 +215,7 @@ void recordText (fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix
             unsigned ucs = item.ucs > 0 && item.ucs != 0xFFFD ? static_cast<unsigned> (item.ucs) : 0u;
             if (ucs == 0) ucs = letterFromGlyphName (glyphName);
             const auto naming = glyphs::name (fontName, ucs, glyphName);
+            page.lilyPond = page.lilyPond || naming.lilyPond;
 
             const fz_rect r = fz_bound_glyph (ctx, font, item.gid, m);
             const Box box { r.x0, r.y0, r.x1, r.y1 };
@@ -222,7 +224,9 @@ void recordText (fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix
             {
                 flush();
                 const double angle = std::atan2 (m.b, m.a) * 180.0 / 3.14159265358979;
-                ++reinterpret_cast<Recorder*> (dev)->glyphsFacing[((static_cast<int> (std::lround (-angle / 90.0)) % 4) + 4) % 4];
+                // A rolled chord's wavy line is set on its side on an upright page.
+                if (naming.name.rfind ("wiggle", 0) != 0)
+                    ++reinterpret_cast<Recorder*> (dev)->glyphsFacing[((static_cast<int> (std::lround (-angle / 90.0)) % 4) + 4) % 4];
                 Glyph g;
                 g.name = naming.name;
                 g.origin = { m.e, m.f };
@@ -284,15 +288,24 @@ void recordImageMask (fz_context* ctx, fz_device* dev, fz_image* img, fz_matrix 
 struct Context
 {
     fz_context* ctx = fz_new_context (nullptr, nullptr, FZ_STORE_DEFAULT);
+    bool inkMissing = false;   // MuPDF could not get at some of a page and carried on with what it had
     Context()
     {
         if (ctx == nullptr) return;
         fz_register_document_handlers (ctx);
-        // MuPDF's notes about repairing damaged files are not for the user.
-        fz_set_warning_callback (ctx, [] (void*, const char*) {}, nullptr);
+        // MuPDF's notes about repairing damaged files are not for the user,
+        // but some mean ink is missing: a page's data that stops half way is
+        // drawn as far as it goes, and only a warning says so (0015).
+        fz_set_warning_callback (ctx, [] (void* user, const char* message) {
+            for (const char* missing : { "premature end of data", "zlib error", "cannot load content stream part",
+                                         "content stream is not a stream", "unknown filter name", "syntax errors" })
+                if (std::strstr (message, missing) != nullptr) static_cast<Context*> (user)->inkMissing = true;
+        }, this);
         fz_set_error_callback (ctx, [] (void*, const char*) {}, nullptr);
     }
     ~Context() { if (ctx != nullptr) fz_drop_context (ctx); }
+    Context (const Context&) = delete;
+    Context& operator= (const Context&) = delete;
 };
 
 // Opens a document, trying an empty password (many PDFs are "encrypted"
@@ -324,14 +337,36 @@ fz_matrix turned (fz_rect bounds, int quarterTurns)
     return fz_concat (r, fz_translate (-b.x0, -b.y0));
 }
 
-// Runs one page through the recording device. False if MuPDF gave up on it.
+// A page the PDF lists but does not have (MuPDF then hands over an empty one),
+// or one whose drawing it points to and does not have.
+bool pageMissing (fz_context* ctx, fz_page* page)
+{
+    auto* pdf = pdf_page_from_fz_page (ctx, page);
+    if (pdf == nullptr) return false;   // not a PDF
+    if (! pdf_is_dict (ctx, pdf->obj)) return true;
+    pdf_obj* contents = pdf_dict_get (ctx, pdf->obj, PDF_NAME (Contents));
+    if (contents == nullptr) return false;   // an empty page
+    if (! pdf_is_array (ctx, contents)) return ! pdf_is_stream (ctx, contents);
+    for (int i = 0; i < pdf_array_len (ctx, contents); ++i)
+        if (! pdf_is_stream (ctx, pdf_array_get (ctx, contents, i))) return true;
+    return false;
+}
+
+// Runs one page through the recording device. Where MuPDF gave up on the page,
+// or skipped part of it, the ink is marked damaged.
 // A score drawn turned on its page (LilyPond's landscape setting draws it
 // sideways on an upright page) is read again, turned back upright.
-bool readPage (fz_context* ctx, fz_document* doc, int index, PageInk& ink, int quarterTurns = -1)
+void readPage (Context& c, fz_document* doc, int index, PageInk& ink, int quarterTurns = -1)
 {
+    fz_context* ctx = c.ctx;
+    fz_flush_warnings (ctx);   // a warning said twice running is only passed on once
+    c.inkMissing = false;
+    fz_cookie cookie;          // counts the drawing errors MuPDF steps over
+    std::memset (&cookie, 0, sizeof cookie);
     fz_page* page = nullptr;
     fz_device* dev = nullptr;
-    bool ok = true;
+    bool ok = true, missing = false;
+    fz_var (missing);
     fz_var (page);
     fz_var (dev);
     fz_var (ok);
@@ -340,6 +375,7 @@ bool readPage (fz_context* ctx, fz_document* doc, int index, PageInk& ink, int q
     fz_try (ctx)
     {
         page = fz_load_page (ctx, doc, index);
+        missing = pageMissing (ctx, page);
         const fz_rect bounds = fz_bound_page (ctx, page);
         const int turns = std::max (0, quarterTurns);
         const fz_rect shown = fz_transform_rect (bounds, turned (bounds, turns));
@@ -357,7 +393,7 @@ bool readPage (fz_context* ctx, fz_document* doc, int index, PageInk& ink, int q
         rec->super.fill_image_mask = recordImageMask;
         dev = &rec->super;
 
-        fz_run_page (ctx, page, dev, turned (bounds, turns), nullptr);
+        fz_run_page (ctx, page, dev, turned (bounds, turns), &cookie);
         fz_close_device (ctx, dev);
         if (quarterTurns < 0)
         {
@@ -375,14 +411,15 @@ bool readPage (fz_context* ctx, fz_document* doc, int index, PageInk& ink, int q
     }
     fz_catch (ctx)
         ok = false;
+    const bool damaged = ! ok || missing || cookie.errors > 0 || cookie.incomplete != 0 || c.inkMissing;
     if (ok && again > 0)
     {
         const int number = ink.number;
         ink = PageInk {};
         ink.number = number;
-        return readPage (ctx, doc, index, ink, again);
+        readPage (c, doc, index, ink, again);
     }
-    return ok;
+    ink.damaged = ink.damaged || damaged;
 }
 } // namespace
 
@@ -405,14 +442,14 @@ PdfContents readPdf (const std::string& path)
         pages = fz_count_pages (ctx, doc);
     fz_catch (ctx)
         pages = 0;
+    if (pages <= 0) out.error = "This PDF is damaged: its pages could not be found.";
 
     out.pages.resize (static_cast<size_t> (std::max (0, pages)));
     for (int i = 0; i < pages; ++i)
     {
         PageInk& ink = out.pages[static_cast<size_t> (i)];
         ink.number = i;
-        if (! readPage (ctx, doc, i, ink) && out.error.empty())
-            out.error = "Page " + std::to_string (i + 1) + " could not be read.";
+        readPage (c, doc, i, ink);
         removeDuplicates (ink);
     }
     fz_drop_document (ctx, doc);

@@ -25,3 +25,6 @@ its third-party libraries, as static libraries, so the app carries it.
 - The Linux sandbox used for development cannot compile MuPDF from source
   (blocked), so that path is exercised by the Mac CI job and
   `build-mac.command`.
+- On the Mac, MuPDF and its libraries are joined into one object that shows
+  only MuPDF's own functions (2026-12-29): JUCE carries a HarfBuzz too, and
+  the linker refuses two.

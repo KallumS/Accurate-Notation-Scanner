@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 using namespace ans;
@@ -107,9 +108,68 @@ TEST ("MuseScore: Lift Every Voice") { checkFixture ("ms_johnson_j_r_lift_every_
 TEST ("MuseScore: Bach chorale with horn, BWV 1.6") { checkFixture ("ms_bach_bwv1.6"); }
 TEST ("MuseScore: random score 2") { checkFixture ("ms_random002"); }
 TEST ("MuseScore: random score 5") { checkFixture ("ms_random005"); }
+TEST ("MuseScore: octave lines, crossing voices, a beam over two staves, ties and slurs") { checkFixture ("ms_piano_things"); }
+TEST ("MuseScore: long dashed lines, ledger lines, bar numbers 8 and 15, tremolo strokes") { checkFixture ("ms_quartet_things"); }
 TEST ("MuseScore: Kinkel, Op. 10 No. 3 (first and second endings)") { checkFixture ("ms_kinkel_op10no3"); }
 TEST ("MuseScore: an orchestra, transposing parts written transposed") { checkFixture ("ms_orchestra_transposed"); }
 TEST ("MuseScore: the same orchestra written at concert pitch") { checkFixture ("ms_orchestra_concert"); }
+TEST ("MuseScore: Franz, Op. 1 No. 3 (barlines broken off where a word crosses them)") { checkFixture ("ms_franz_lotosblume"); }
+TEST ("MuseScore: an \"or...\" staff, a barline dotted inside a bar, systems side by side") { checkFixture ("ms_or_staff"); }
+TEST ("MuseScore: rolled chords on an upright page") { checkFixture ("ms_rolled"); }
+TEST ("MuseScore: a voice and a piano with no line joining them") { checkFixture ("ms_loose_voice"); }
+TEST ("MuseScore: a rest of five bars drawn as a thick line") { checkFixture ("ms_long_rest"); }
+TEST ("MuseScore: five verses held, whose lines are not a staff") { checkFixture ("ms_held_verses"); }
+TEST ("MuseScore: a small staff under the voice, more grace notes than notes, a natural that is no change of key") { checkFixture ("ms_small_staff"); }
+TEST ("MuseScore: signs of a key told from accidentals of notes") { checkFixture ("ms_key_or_note"); }
+TEST ("MuseScore: a voice that divides onto two staves and joins again") { checkFixture ("ms_voice_divides"); }
+TEST ("MuseScore: ties and slurs on equal notes, small notes, a voice from mid-bar, high signs") { checkFixture ("ms_ties_voices"); }
+TEST ("MuseScore: the time changes while a staff is hidden") { checkFixture ("ms_hidden_time"); }
+TEST ("MuseScore: ties and slurs moved by hand, told apart by how high they arch") { checkFixture ("ms_moved_curves"); }
+TEST ("MuseScore: rests in a pickup and the bar that completes it, between two staves, under a triplet") { checkFixture ("ms_rests"); }
+TEST ("MuseScore: a voice in C against a piano in 12/8 with both signatures printed") { checkFixture ("ms_two_times"); }
+TEST ("MuseScore: bars that change between 6/8 and 9/8, printed once") { checkFixture ("ms_alternating"); }
+TEST ("MuseScore: 12/8 and C together, beats written dotted or plain") { checkFixture ("ms_dotted_or_plain"); }
+TEST ("MuseScore: three voices on a staff of the piano, coming and going, and chords across both staves") { checkFixture ("ms_dense_piano"); }
+// Each bar but the last has one reading that fits; in bar 6 a voice comes and goes twice, so it is read and marked.
+TEST ("Three voices on a staff: only the bar where a voice keeps coming and going is marked")
+{
+    const auto c = convertPdf (fixture ("ms_dense_piano.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.level != Issue::Info) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 6 }));
+}
+TEST ("Beats written dotted or plain: every bar is settled, and stays in C")
+{
+    const auto c = convertPdf (fixture ("ms_dotted_or_plain.pdf"));
+    for (const auto& i : c.read.issues) CHECK (i.level == Issue::Info);
+    for (const auto& p : c.read.score.parts)
+        for (size_t b = 0; b < p.measures.size(); ++b)
+        {
+            CHECK_EQ (p.measures[b].time.has_value(), b == 0);
+            if (b == 0) CHECK (p.measures[b].time->beats == 4 && p.measures[b].time->beatType == 4);
+        }
+}
+
+// Bar 6 is rests in every staff, so nothing tells its length; every other bar tells.
+TEST ("Bars between two time signatures: only the one that cannot be told is marked, and nothing unprinted is shown as printed")
+{
+    const auto c = convertPdf (fixture ("ms_alternating.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.level != Issue::Info) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 6 }));
+    int shown = 0, hidden = 0;
+    for (const auto& m : c.read.score.parts.front().measures) if (m.time) ++(m.time->printed ? shown : hidden);
+    CHECK_EQ (shown, 1);
+    CHECK_EQ (hidden, 5);   // bars 2, 3, 4, 5 and 7
+}
+TEST ("MuseScore: a curve placed as a tie and as high as a slur, or the reverse, is marked")
+{
+    // Bars 1 to 3 hold one such curve each; bar 4 has none (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_either_curve.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.message.find ("The curve between these two equal notes") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 1, 2, 3 }));
+}
 TEST ("LilyPond: Monteverdi madrigal") { checkFixture ("ly_monteverdi_madrigal.3.1"); }
 TEST ("LilyPond: Bach chorale BWV 187.7") { checkFixture ("ly_bach_bwv187.7"); }
 
@@ -129,6 +189,116 @@ std::vector<std::string> endingsOf (const Score& score)
     return out;
 }
 } // namespace
+
+// The "or..." staff stands over bar 6 only and prints no clef or key: that
+// is said there, once, and nowhere else in the score.
+TEST ("an \"or...\" staff is marked where it stands")
+{
+    const auto c = convertPdf (fixture ("ms_or_staff.pdf"));
+    int said = 0;
+    for (const auto& i : c.read.issues)
+        if (i.message.find ("prints no clef") != std::string::npos) { ++said; CHECK_EQ (i.measureIndex, 5); CHECK_EQ (i.part, 0); }
+    CHECK_EQ (said, 1);
+}
+
+// What is printed: single lines throughout and one thin-thick line at the end.
+TEST ("Plain barlines are not read as double ones")
+{
+    for (const auto* name : { "ms_piano_things", "ms_mozart_k155_movement1", "ly_bach_bwv187.7" })
+    {
+        const auto c = convertPdf (fixture (std::string (name) + ".pdf"));
+        int doubles = 0;
+        for (const auto& part : c.read.score.parts)
+        {
+            for (const auto& m : part.measures) doubles += m.right.style == BarStyle::LightLight ? 1 : 0;
+            CHECK (part.measures.back().right.style == BarStyle::LightHeavy);
+        }
+        CHECK_EQ (doubles, 0);
+    }
+}
+
+namespace
+{
+// Every hairpin of a score: "part.staff < bar:beat-bar:beat", in quarters from
+// the bar's start; an end on a barline is the next bar's start.
+std::vector<std::string> hairpinsOf (const Score& score)
+{
+    std::vector<std::string> out;
+    for (size_t p = 0; p < score.parts.size(); ++p)
+        for (int staff = 1; staff <= score.parts[p].staves; ++staff)
+        {
+            const auto& measures = score.parts[p].measures;
+            std::string open;
+            for (size_t b = 0; b < measures.size(); ++b)
+            {
+                Fraction length;
+                for (const auto& e : measures[b].events) if (! e.grace && e.offset + e.duration > length) length = e.offset + e.duration;
+                for (const auto& d : measures[b].directions)
+                {
+                    if (d.hairpin == 0 || d.staff != staff) continue;
+                    if (! d.hairpinStop) { open = std::to_string (p + 1) + "." + std::to_string (staff) + (d.hairpin > 0 ? " < " : " > ") + std::to_string (b + 1) + ":" + number (d.offset); continue; }
+                    const bool over = ! (d.offset < length);
+                    out.push_back (open + "-" + std::to_string (b + (over ? 2 : 1)) + ":" + (over ? "0" : number (d.offset)));
+                }
+            }
+        }
+    return out;
+}
+
+void sameHairpins (const std::string& name, const std::vector<std::string>& printed)
+{
+    const auto read = hairpinsOf (convertPdf (fixture (name)).read.score);
+    CHECK_EQ (read.size(), printed.size());
+    for (size_t i = 0; i < std::min (read.size(), printed.size()); ++i) CHECK_EQ (read[i], printed[i]);
+}
+} // namespace
+
+// Read off the printed pages by eye. In the choir's staves some stand above the
+// line of words, some just under it; one runs from page 2 to page 3.
+TEST ("Hairpins are read with their staff, beginning and end (MuseScore: choir and piano)")
+{
+    sameHairpins ("ms_beach_prayer_of_a_tired_child.pdf",
+                  { "1.1 > 9:2-10:1", "1.1 > 18:3-19:3",
+                    "2.1 > 9:2-10:1", "2.1 > 18:3-19:3",
+                    "3.1 < 4:2-5:0", "3.1 < 7:3-9:0", "3.1 > 9:2-10:3", "3.1 < 15:2-16:0", "3.1 < 17:0-18:0", "3.1 > 18:2-19:0",
+                    "3.1 < 26:3.5-27:0", "3.1 > 27:3-28:0", "3.1 > 28:0-29:1",
+                    "5.1 > 28:0-30:0",
+                    "5.2 < 5:0-5:1.5", "5.2 > 5:2-6:0", "5.2 < 8:0.5-9:1.5", "5.2 > 9:2.5-10:3.5", "5.2 < 16:2.5-17:3.5", "5.2 > 18:1.5-19:3.5" });
+}
+
+// Bars counted from the pickup, and the bar the repeat splits counted twice.
+// The last (in a bar whose triplet is misread, and marked) is left out here.
+TEST ("Hairpins end on the note they are drawn to (LilyPond)")
+{
+    auto read = hairpinsOf (convertPdf (fixture ("ly_carcassi_op60no24.pdf")).read.score);
+    CHECK_EQ (read.size(), size_t (8));
+    const std::vector<std::string> printed { "1.1 > 4:0-4:0.5", "1.1 > 5:0-5:0.5", "1.1 > 8:1.75-8:2.5", "1.1 > 24:0-24:0.5", "1.1 > 25:0-25:0.5",
+                                             "1.1 < 37:0.25-37:1.5", "1.1 > 37:2-37:2.5" };
+    for (size_t i = 0; i < std::min (read.size(), printed.size()); ++i) CHECK_EQ (read[i], printed[i]);
+}
+
+// In bars 3, 4, 5 and 6 of the voice.
+// What the engravers were given (tools/hairpinscore.py): marks half way between
+// two staves, hairpins side by side, next to dynamics and over line breaks.
+TEST ("Hairpins half way between staves and over line breaks (MuseScore)")
+{
+    sameHairpins ("ms_hairpins.pdf",
+                  { "1.1 < 1:0-1:3", "1.1 > 2:0-2:2", "1.1 < 2:2-3:0", "1.1 > 3:2-4:1", "1.1 < 5:0-6:2", "1.1 > 7:0-8:3",
+                    "2.1 < 1:0-2:0", "2.1 > 3:2-4:0", "2.1 < 5:0-7:0", "2.1 > 8:0-8:1" });
+}
+
+TEST ("Hairpins that meet, and over line breaks (LilyPond)")
+{
+    sameHairpins ("ly_hairpins.pdf", { "1.1 < 1:0-1:3", "1.1 > 2:0-3:0", "1.1 < 3:1-3:2", "1.1 > 3:2-3:3", "1.1 < 4:0-6:0", "1.1 > 7:0-8:1" });
+}
+
+TEST ("Hairpins printed over one another are marked, not guessed between")
+{
+    int marked = 0;
+    const auto c = convertPdf (fixture ("ms_webern_webern_dormi_jesu_op_16_no_2.pdf"));
+    for (const auto& i : c.read.issues) if (i.message.find ("Two hairpins") == 0) ++marked;
+    CHECK_EQ (marked, 4);
+}
 
 TEST ("First and second endings are read, MuseScore and LilyPond alike")
 {
@@ -190,6 +360,38 @@ TEST ("A scanned PDF is refused, with the reason")
     CHECK (c.verdict == Conversion::Rejected);
     CHECK (c.musicXml.empty());
     CHECK (c.summary().find ("scan") != std::string::npos);
+}
+
+// The Bach chorale of ly_bach_bwv187.7 (28 bars on 2 pages, 13 of them on the
+// first; it passes every check) with its second page spoilt three ways
+// (Tests/fixtures/SOURCES.md). What is left adds up, so only the page says
+// that music is missing (0015).
+namespace
+{
+void checkIncomplete (const std::string& file, int pages, int badPage, int bars)
+{
+    const auto c = convertPdf (fixture (file));
+    CHECK (c.verdict == Conversion::WithIssues);
+    CHECK_EQ (c.pages, pages);
+    CHECK_EQ (c.read.barsRead, bars);
+    CHECK (c.pagesMissing() == std::vector<int> { badPage - 1 });
+    CHECK (c.summary().find ("Incomplete: page " + std::to_string (badPage) + " ") == 0);
+    CHECK (reportJson (c).find ("\"pagesMissing\": [" + std::to_string (badPage) + "]") != std::string::npos);
+    bool said = false;
+    for (const auto& i : c.read.issues) said = said || (i.level == Issue::Error && i.page == badPage - 1 && i.measureIndex < 0);
+    CHECK (said);
+}
+} // namespace
+
+TEST ("A page that cannot be opened makes the score incomplete") { checkIncomplete ("damaged_lost_page.pdf", 2, 2, 13); }
+TEST ("A page whose data stops half way makes the score incomplete") { checkIncomplete ("damaged_cut_page.pdf", 2, 2, 21); }
+TEST ("A scanned page among real ones makes the score incomplete") { checkIncomplete ("mixed_scanned_page.pdf", 3, 3, 28); }
+
+TEST ("A whole score is not called incomplete")
+{
+    const auto c = convertPdf (fixture ("ly_bach_bwv187.7.pdf"));
+    CHECK (c.verdict == Conversion::Clean);
+    CHECK (c.pagesMissing().empty());
 }
 
 TEST ("A file that is not a PDF is refused")
