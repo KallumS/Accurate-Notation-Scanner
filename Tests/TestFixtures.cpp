@@ -129,6 +129,15 @@ TEST ("MuseScore: rests in a pickup and the bar that completes it, between two s
 TEST ("MuseScore: a voice in C against a piano in 12/8 with both signatures printed") { checkFixture ("ms_two_times"); }
 TEST ("MuseScore: bars that change between 6/8 and 9/8, printed once") { checkFixture ("ms_alternating"); }
 TEST ("MuseScore: 12/8 and C together, beats written dotted or plain") { checkFixture ("ms_dotted_or_plain"); }
+TEST ("MuseScore: three voices on a staff of the piano, coming and going, and chords across both staves") { checkFixture ("ms_dense_piano"); }
+// Each bar but the last has one reading that fits; in bar 6 a voice comes and goes twice, so it is read and marked.
+TEST ("Three voices on a staff: only the bar where a voice keeps coming and going is marked")
+{
+    const auto c = convertPdf (fixture ("ms_dense_piano.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.level != Issue::Info) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 6 }));
+}
 TEST ("Beats written dotted or plain: every bar is settled, and stays in C")
 {
     const auto c = convertPdf (fixture ("ms_dotted_or_plain.pdf"));

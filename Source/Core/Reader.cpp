@@ -339,6 +339,7 @@ private:
     void findBeams();
     void findFlags();
     void findTremolos();
+    void joinStems();
     void buildItems();
     void findDots();
     void findTies();
@@ -350,6 +351,10 @@ private:
     void findSlurs (const std::set<int>& tieCurves);
     void findArticulations();
     bool settleTiming (const System& sys, int first, int end, int bar, Fraction length, std::map<int, Fraction>& at) const;
+    struct Dot { int staff; double x, y; };
+    std::vector<Dot> firstDots;      // the dots beside notes, not those that follow another
+    struct Broken { int breaks = 0, known = 0, answers = 0; std::map<int, int> dots; std::map<int, Tuplet> triplets; };     // how many voices begin or stop inside the bar; columns whose beat another part tells
+    Broken settleBroken (const System& sys, int first, int end, int bar, Fraction length, const std::vector<std::pair<double, Fraction>>& beats, std::map<int, Fraction>& at) const;
     int staffOfMark (const System& sys, const std::vector<double>& lyrics, double y) const;
     struct DynamicRead { int staff = 0; Box box; int bar = 0; Fraction offset; };   // a printed dynamic, and the note it is at
     void readHairpins (const System& sys, const std::function<int (double)>& barOf, const std::vector<DynamicRead>& dynamics,
@@ -457,6 +462,7 @@ void PageReader::prepare()
     findBeams();
     findFlags();
     findTremolos();
+    joinStems();
     buildItems();
     findDots();
     findTies();
@@ -723,7 +729,7 @@ static void dropPassingStems (std::vector<Head>& heads, std::vector<Stem>& stems
 
 // Two stems on one spot, pointing the same way, are two voices: each starts
 // at its own head, not at the other's.
-static void partStems (std::vector<Head>& heads, std::vector<Stem>& stems)
+static void partStems (std::vector<Head>& heads, std::vector<Stem>& stems, const PageLayout& layout)
 {
     for (size_t a = 0; a < stems.size(); ++a)
         for (size_t b = a + 1; b < stems.size(); ++b)
@@ -743,13 +749,35 @@ static void partStems (std::vector<Head>& heads, std::vector<Stem>& stems)
             heads[static_cast<size_t> (ofA)].stems = { static_cast<int> (a) };
             heads[static_cast<size_t> (ofB)].stems = { static_cast<int> (b) };
         }
+    // And of chords: what stands from the nearer stem's start on is its own (0027).
+    for (size_t a = 0; a < stems.size(); ++a)
+        for (size_t b = 0; b < stems.size(); ++b)
+        {
+            auto& A = stems[a];
+            auto& B = stems[b];
+            if (a == b || A.dir != B.dir || std::abs (A.x - B.x) > 0.1 || A.staff != B.staff || A.heads.empty()) continue;
+            const double sp = layout.staves[static_cast<size_t> (A.staff)].space;
+            // how much further out B starts than A, and a head before A's start
+            const double sign = A.dir == 1 ? 1.0 : -1.0, startA = A.dir == 1 ? A.y1 : A.y0, startB = B.dir == 1 ? B.y1 : B.y0;
+            if (sign * (startB - startA) < 0.4 * sp || sign * (startA - B.freeY) < 0.5 * sp) continue;
+            auto before = [&] (int h) { return sign * (heads[static_cast<size_t> (h)].y - startA) > 0.4 * sp; };
+            if (std::none_of (B.heads.begin(), B.heads.end(), before) || std::any_of (A.heads.begin(), A.heads.end(), before)) continue;
+            const auto had = B.heads;
+            for (int h : had)
+            {
+                if (before (h) || std::find (A.heads.begin(), A.heads.end(), h) == A.heads.end()) continue;
+                B.heads.erase (std::find (B.heads.begin(), B.heads.end(), h));
+                auto& of = heads[static_cast<size_t> (h)].stems;
+                of.erase (std::remove (of.begin(), of.end(), static_cast<int> (b)), of.end());
+            }
+        }
 }
 
 void PageReader::findBeams()
 {
     keepOwnStems (heads, stems);
     dropPassingStems (heads, stems, layout);
-    partStems (heads, stems);
+    partStems (heads, stems, layout);
 
     for (size_t i = 0; i < page.segments.size(); ++i)
     {
@@ -889,6 +917,52 @@ void PageReader::findTremolos()
         a.tremoloWith = pair.second; b.tremoloWith = pair.first;
         a.tremoloStrokes = b.tremoloStrokes = static_cast<int> (ys.size());
     }
+    // Two hollow heads joined by a beam of their own: a half note has none, so the
+    // beam is a tremolo's (0027).
+    for (size_t a = 0; a < stems.size(); ++a)
+        for (size_t b = 0; b < stems.size(); ++b)
+        {
+            auto& A = stems[a];
+            auto& B = stems[b];
+            if (B.x <= A.x || A.tremoloWith >= 0 || B.tremoloWith >= 0 || A.levels.empty() || A.levels != B.levels) continue;
+            auto hollow = [&] (const Stem& st) {
+                return std::all_of (st.heads.begin(), st.heads.end(), [&] (int h) { return heads[static_cast<size_t> (h)].kind == HeadKind::Half && heads[static_cast<size_t> (h)].stems.size() == 1; });
+            };
+            if (A.heads.empty() || B.heads.empty() || ! hollow (A) || ! hollow (B)) continue;
+            const auto& beam = A.levels.front();
+            const auto on = std::count_if (stems.begin(), stems.end(), [&] (const Stem& st) {
+                return ! st.levels.empty() && std::any_of (st.levels.front().begin(), st.levels.front().end(), [&] (int x) { return std::find (beam.begin(), beam.end(), x) != beam.end(); });
+            });
+            if (on != 2) continue;
+            A.tremoloWith = static_cast<int> (b);
+            B.tremoloWith = static_cast<int> (a);
+            A.tremoloStrokes = B.tremoloStrokes = static_cast<int> (A.levels.size());
+            A.levels.clear();
+            B.levels.clear();
+        }
+}
+
+// A chord across both staves can be drawn as two chords, one stem running up into
+// the other's: one flag or beam at its end is for both (0027).
+void PageReader::joinStems()
+{
+    auto black = [&] (const Stem& st) { return std::all_of (st.heads.begin(), st.heads.end(), [&] (int h) { return heads[static_cast<size_t> (h)].kind == HeadKind::Black; }); };
+    for (auto& a : stems)
+    {
+        if (a.heads.empty() || ! a.levels.empty() || a.flags > 0 || ! black (a)) continue;
+        for (const auto& b : stems)
+        {
+            if (&a == &b || b.heads.empty() || a.dir != b.dir || (b.levels.empty() && b.flags == 0) || ! black (b)) continue;
+            const double sp = layout.staves[static_cast<size_t> (a.staff)].space;
+            if (std::abs (a.x - b.x) > 0.1 * sp || a.staff == b.staff) continue;
+            // a's end is within b, or beyond it
+            const bool reaches = a.dir == 1 ? a.y1 > b.y1 && a.y0 < b.y1 + 0.3 * sp : a.y0 < b.y0 && a.y1 > b.y0 - 0.3 * sp;
+            if (! reaches) continue;
+            a.levels = b.levels;
+            a.flags = b.flags;
+            break;
+        }
+    }
 }
 
 void PageReader::buildItems()
@@ -972,9 +1046,14 @@ void PageReader::buildItems()
             it.stem = static_cast<int> (s);
             it.heads = list;
             std::sort (it.heads.begin(), it.heads.end(), [&] (int a, int b) { return heads[static_cast<size_t> (a)].y > heads[static_cast<size_t> (b)].y; });
+            // Two voices' heads printed over each other, a hair apart, are one note to each (0027).
+            it.heads.erase (std::unique (it.heads.begin(), it.heads.end(), [&] (int a, int b) {
+                const auto &A = heads[static_cast<size_t> (a)], &B = heads[static_cast<size_t> (b)];
+                return A.line == B.line && std::abs (A.y - B.y) < 0.1 && std::abs (A.x0 - B.x0) < 0.3 * (A.x1 - A.x0);
+            }), it.heads.end());
             finishChord (it);
             const int index = static_cast<int> (items.size());
-            for (int h : it.heads)
+            for (int h : list)
                 if (headItem[static_cast<size_t> (h)] < 0) headItem[static_cast<size_t> (h)] = index;
             items.push_back (it);
         }
@@ -1102,6 +1181,7 @@ void PageReader::findDots()
             if (best < 0) continue;
             owner[d] = best;
             chain[d] = 1;
+            firstDots.push_back ({ st, dots[d].x, dots[d].y });
         }
         glyphUsed[static_cast<size_t> (dots[d].glyph)] = true;
         auto& it = items[static_cast<size_t> (owner[d])];
@@ -1960,6 +2040,249 @@ bool PageReader::settleTiming (const System& sys, int first, int end, int bar, F
     if (! answer) return false;
     at.insert (answer->begin(), answer->end());
     return true;
+}
+
+// The same, where a voice begins or stops inside the bar without a rest (0027).
+//
+// A column begins where some note ends, or on the beat another part gives for the
+// notes above or below it. Every voice that stops early, and every one that begins
+// with none before it, is a break; the reading with the fewest breaks is taken when
+// it is the only one.
+PageReader::Broken PageReader::settleBroken (const System& sys, int first, int end, int bar, Fraction length, const std::vector<std::pair<double, Fraction>>& beats, std::map<int, Fraction>& at) const
+{
+    Broken out;
+    std::vector<int> list;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const auto& it = items[i];
+        if (it.bar != bar || (it.small && ! it.rest)) continue;
+        if (std::none_of (sys.staves.begin() + first, sys.staves.begin() + end, [&] (int s) { return s == it.staff; })) continue;
+        // a whole rest alone on its staff is for the whole bar, however long
+        const auto alone = [&] { return std::none_of (items.begin(), items.end(), [&] (const Item& o) { return &o != &it && o.bar == bar && o.staff == it.staff && (o.rest || ! o.small); }); };
+        if (it.rest && it.type == 0 && it.dots == 0 && (length <= Fraction (4) || alone())) { at[static_cast<int> (i)] = Fraction (0); continue; }
+        list.push_back (static_cast<int> (i));
+    }
+    if (list.empty()) return out;
+    auto item = [&] (int i) -> const Item& { return items[static_cast<size_t> (i)]; };
+    std::sort (list.begin(), list.end(), [&] (int a, int b) { return item (a).x < item (b).x; });
+    const double sp = layout.staves[static_cast<size_t> (sys.staves[static_cast<size_t> (first)])].space;
+
+    struct Column { std::vector<int> items; std::vector<int> stems; std::optional<Fraction> known; bool aside = false, touches = false; };   // aside: beside a head of the column before, so of its beat or its own; touches: may be of the beat before
+    std::vector<Column> columns;
+    double x = -1e9;
+    for (int ii : list)
+    {
+        const bool isNew = item (ii).x - x > 0.7 * sp;
+        size_t c = columns.size();
+        while (c > 0 && columns[c - 1].aside) --c;      // the last that is not aside
+        if (isNew && c > 0 && std::any_of (columns[c - 1].items.begin(), columns[c - 1].items.end(), [&] (int a) { return item (a).staff == item (ii).staff && item (ii).x - item (a).x1 < (0.6 + 0.8 * item (a).dots) * sp; }))
+        {
+            if (c == columns.size() || item (ii).x - item (columns.back().items.front()).x > 0.7 * sp) { columns.emplace_back(); columns.back().aside = columns.back().touches = true; }
+            columns.back().items.push_back (ii);
+            continue;
+        }
+        if (isNew)
+        {
+            // (one staff's notes can all stand a head further on than the other's)
+            const bool near = ! columns.empty() && item (ii).x - item (columns.back().items.front()).x < 1.9 * sp;
+            columns.emplace_back();
+            columns.back().touches = near;
+            x = item (ii).x;
+            c = columns.size();
+        }
+        columns[c - 1].items.push_back (ii);
+    }
+    for (size_t c = 0; c < columns.size(); ++c)
+    {
+        std::set<int> seen;
+        for (int ii : columns[c].items)
+        {
+            if (item (ii).stem < 0 || seen.insert (item (ii).stem).second) columns[c].stems.push_back (ii);
+            for (const auto& b : beats)
+                if (! columns[c].aside && std::abs (b.first - (item (ii).x + item (ii).x1) * 0.5) < 0.5 * sp) columns[c].known = b.second;
+        }
+        out.known += columns[c].known.has_value();
+    }
+
+    // Two notes on one head share its dot: it may be the one's, the other's or both's.
+    std::map<int, int> dots;
+    struct Shared { int has, other; bool only; };
+    std::vector<Shared> shared;
+    for (int a : list)
+        for (int b : list)
+        {
+            const auto &A = item (a), &B = item (b);
+            if (a == b || std::abs (A.x - B.x) > 2.0 * sp || A.rest || B.rest || A.dots == 0 || B.dots > 0 || A.staff != B.staff || A.stem == B.stem) continue;
+            auto beside = [&] (const Dot& d, const Item& it, int h) {
+                return d.staff == it.staff && d.x > it.x1 - 0.1 * sp && d.x - it.x1 < 2.4 * sp && std::abs (heads[static_cast<size_t> (h)].y - d.y) <= 0.8 * sp;
+            };
+            // every head of a dotted chord has its dot
+            const bool can = std::all_of (B.heads.begin(), B.heads.end(), [&] (int h) { return std::any_of (firstDots.begin(), firstDots.end(), [&] (const Dot& d) { return beside (d, B, h); }); });
+            if (! can) continue;
+            const bool own = std::any_of (firstDots.begin(), firstDots.end(), [&] (const Dot& d) {
+                return std::any_of (A.heads.begin(), A.heads.end(), [&] (int h) { return beside (d, A, h); }) && std::none_of (B.heads.begin(), B.heads.end(), [&] (int h) { return beside (d, B, h); });
+            });
+            shared.push_back ({ a, b, ! own });
+        }
+    if (shared.size() > 5) shared.clear();
+    auto lasts = [&] (int ii) {
+        const auto found = dots.find (ii);
+        if (found == dots.end()) return itemDuration (item (ii));
+        auto it = item (ii);
+        it.dots = found->second;
+        return itemDuration (it);
+    };
+    // Triplets whose number is not printed, in the second search only: beamed notes, and
+    // rests among them. A group begins on a beat it can divide, and nothing breaks it.
+    struct Open { Fraction end; bool triplet = false; Fraction groupEnd; int beamed = 0; };
+    struct Place { Fraction at; bool triplet = false, start = false, stop = false; bool operator== (const Place& o) const { return at == o.at && triplet == o.triplet; } };
+    struct Answer { std::map<int, int> dots; std::map<int, Place> places; bool brief = false; };
+    std::map<int, Place> now;
+    std::vector<Answer> answers;
+    int best = 7, steps = 0;
+    bool triplets = false;
+    auto beamed = [&] (int ii) { return item (ii).stem >= 0 && ! stems[static_cast<size_t> (item (ii).stem)].levels.empty(); };
+    auto oneBeam = [&] (int a, int b) {
+        if (! beamed (a) || ! beamed (b)) return false;
+        const auto &la = stems[static_cast<size_t> (item (a).stem)].levels.front(), &lb = stems[static_cast<size_t> (item (b).stem)].levels.front();
+        return std::any_of (la.begin(), la.end(), [&] (int x) { return std::find (lb.begin(), lb.end(), x) != lb.end(); });
+    };
+    auto midGroup = [] (const Open& o) { return o.triplet && o.end != o.groupEnd; };
+    const int most = 100000;
+
+    // net: how many more ended than began at the last column
+    std::function<void (size_t, const std::vector<Open>&, Fraction, int, int)> column;
+    // The notes of column c begin at t, one after another in every way they can.
+    std::function<void (size_t, size_t, Fraction, const std::vector<Open>&, const std::vector<Open>&, int, int)> start =
+        [&] (size_t c, size_t k, Fraction t, const std::vector<Open>& open, const std::vector<Open>& ended, int breaks, int net) {
+        if (++steps > most) return;
+        if (k == columns[c].stems.size())
+        {
+            if (std::none_of (ended.begin(), ended.end(), midGroup)) column (c + 1, open, t, breaks, net);
+            return;
+        }
+        const int ii = columns[c].stems[k];
+        const Fraction d = lasts (ii);
+        // notes of one beam follow each other
+        if (std::any_of (now.begin(), now.end(), [&] (const auto& n) { return n.second.at == t && item (n.first).staff == item (ii).staff && item (n.first).dir == item (ii).dir && std::abs (item (n.first).x - item (ii).x) > 0.7 * sp && oneBeam (n.first, ii); })) return;
+        const bool other = std::any_of (now.begin(), now.end(), [&] (const auto& n) { return n.second.triplet && oneBeam (n.first, ii); });
+        const bool plain = std::any_of (now.begin(), now.end(), [&] (const auto& n) { return ! n.second.triplet && oneBeam (n.first, ii); });
+        if (! other && ! (length < t + d) && (! triplets || t.d % 3 != 0 || item (ii).tuplet.active()))
+        {
+            auto then = open;
+            then.push_back ({ t + d, false, {}, 0 });
+            now[ii] = { t };
+            start (c, k + 1, t, then, ended, breaks, net);
+            now.erase (ii);
+        }
+        if (! triplets || plain || item (ii).tuplet.active() || item (ii).dots > 0 || item (ii).type < 2 || item (ii).type > 5 || (! item (ii).rest && ! beamed (ii))) return;
+        const Fraction until = t + d * Fraction (2, 3);
+        auto put = [&] (Fraction groupEnd, int sofar, bool first, const std::vector<Open>& left) {
+            const int count = sofar + beamed (ii);
+            if (length < until || groupEnd < until || (until == groupEnd && count < 2)) return;
+            auto then = open;
+            then.push_back ({ until, true, groupEnd, count });
+            now[ii] = { t, true, first, until == groupEnd };
+            start (c, k + 1, t, then, left, breaks, net);
+            now.erase (ii);
+        };
+        for (size_t e = 0; e < ended.size(); ++e)
+            if (midGroup (ended[e]))
+            {
+                auto left = ended;
+                left.erase (left.begin() + static_cast<long> (e));
+                put (ended[e].groupEnd, ended[e].beamed, false, left);
+                return;
+            }
+        for (const Fraction span : { d * Fraction (2), Fraction (1) })
+            if ((t * Fraction (span.d, span.n)).d == 1 && (span == d * Fraction (2) || d < Fraction (1, 2))) put (t + span, 0, true, ended);
+    };
+    column = [&] (size_t c, const std::vector<Open>& open, Fraction last, int breaks, int net) {
+        if (++steps > most || breaks > best) return;
+        if (c == columns.size())
+        {
+            int full = 0;
+            for (const auto& e : open) { if (midGroup (e)) return; if (e.end == length) ++full; else ++breaks; }
+            // Every voice stopping at one moment is a short bar (an upbeat), or a time signature misread.
+            const bool brief = full == 0 && std::all_of (open.begin(), open.end(), [&] (const Open& o) { return o.end == open.front().end; });
+            if (brief) breaks -= static_cast<int> (open.size()) - 1;
+            if ((full == 0 && ! brief) || breaks > best) return;
+            if (breaks < best) answers.clear();
+            best = breaks;
+            if (std::none_of (answers.begin(), answers.end(), [&] (const Answer& a) { return a.dots == dots && a.places == now; })) answers.push_back ({ dots, now, brief });
+            return;
+        }
+        const int here = static_cast<int> (columns[c].stems.size());
+        // a head moved aside, of the beat before
+        if (columns[c].touches && c > 0 && (! columns[c].known || *columns[c].known == last))
+            start (c, 0, last, open, {}, breaks + (last == Fraction (0) ? 0 : std::abs (net - here) - std::abs (net)), net - here);
+        auto begin = [&] (Fraction t) {
+            if (! (t < length)) return;
+            int stopped = 0;
+            std::vector<Open> then, ended;
+            for (const auto& e : open)
+            {
+                if (e.end == t) { ended.push_back (e); continue; }
+                if (! (e.end < t)) { then.push_back (e); continue; }
+                if (midGroup (e)) return;
+                ++stopped;
+            }
+            const int more = static_cast<int> (ended.size()) - here;
+            start (c, 0, t, then, ended, breaks + (c == 0 && t == Fraction (0) ? 0 : stopped + std::abs (more)), more);
+        };
+        if (columns[c].known) { if (c == 0 || last < *columns[c].known) begin (*columns[c].known); return; }
+        if (c == 0) { begin (Fraction (0)); return; }
+        std::vector<Fraction> times;
+        for (const auto& e : open) if (last < e.end && std::find (times.begin(), times.end(), e.end) == times.end()) times.push_back (e.end);
+        for (const auto& t : times) begin (t);
+    };
+    std::function<void (size_t)> choose = [&] (size_t k) {
+        if (k == shared.size()) { column (0, {}, Fraction (0), 0, 0); return; }
+        const auto& s = shared[k];
+        choose (k + 1);
+        if (dots.count (s.has) || dots.count (s.other)) return;
+        dots[s.other] = item (s.has).dots;
+        choose (k + 1);
+        if (s.only) { dots[s.has] = 0; choose (k + 1); dots.erase (s.has); }
+        dots.erase (s.other);
+    };
+    choose (0);
+    // With triplets when nothing fits without, or only a bar full of breaks does.
+    if (steps <= most && (answers.empty() || best > 1))
+    {
+        const auto plainly = answers;
+        const int plainBest = best;
+        answers.clear();
+        best = plainly.empty() ? best : best - 1;
+        triplets = true;
+        steps = 0;
+        choose (0);
+        if (answers.empty() && ! plainly.empty()) { answers = plainly; best = plainBest; steps = 0; }
+    }
+    out.answers = steps > most || std::any_of (answers.begin(), answers.end(), [] (const Answer& a) { return a.brief; }) ? 0 : static_cast<int> (answers.size());
+    if (std::getenv ("ANS_DEBUG_SETTLE") != nullptr)
+    {
+        std::fprintf (stderr, "SETTLE page %d staves %d-%d bar %d length %s: %d answers, %d breaks, %d steps\n", page.number + 1, sys.staves[static_cast<size_t> (first)], sys.staves[static_cast<size_t> (end - 1)], bar + 1, length.str().c_str(), out.answers, best, steps);
+        for (const auto& c : columns)
+        {
+            std::fprintf (stderr, "   x%.1f%s%s known %s:", item (c.items.front()).x, c.aside ? " aside" : "", c.touches ? " touches" : "", c.known ? c.known->str().c_str() : "-");
+            for (int ii : c.stems) std::fprintf (stderr, "  %d:%s%s", item (ii).staff, item (ii).rest ? "R" : "", itemDuration (item (ii)).str().c_str());
+            std::fprintf (stderr, "\n");
+        }
+    }
+    out.breaks = best;
+    if (out.answers != 1) return out;
+    out.dots = answers.front().dots;
+    for (const auto& column : columns)
+        for (int ii : column.items)
+        {
+            // (a chord written on two staves is one stem, and two items)
+            const int by = *std::find_if (column.stems.begin(), column.stems.end(), [&] (int o) { return o == ii || (item (ii).stem >= 0 && item (o).stem == item (ii).stem); });
+            const auto& place = answers.front().places.at (by);
+            at[ii] = place.at;
+            if (place.triplet) out.triplets[ii] = { 3, 2, place.start, place.stop, false, false };
+        }
+    return out;
 }
 
 // 8va, 8vb, 15ma and 22ma lines over one staff of a system (0016).
@@ -3214,6 +3537,50 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
         first = end;
     }
 
+    // --- and where a voice begins or stops inside the bar (0027)
+    for (int first = 0; first < nStaves;)
+    {
+        int end = first + 1;
+        while (end < nStaves && sys.partOfStaff[static_cast<size_t> (end)] == sys.partOfStaff[static_cast<size_t> (first)]) ++end;
+        TimeSignature time = startTime[static_cast<size_t> (first)];
+        for (size_t r = 0; r < ranges.size(); ++r)
+        {
+            if (out.staves[static_cast<size_t> (first)][r].time) time = *out.staves[static_cast<size_t> (first)][r].time;
+            if (settledBars.count ({ first, r }) > 0) continue;
+            // the beats other parts give
+            std::vector<std::pair<double, Fraction>> beats;
+            for (const auto& [ii, t] : settledAt)
+            {
+                const auto& it = items[static_cast<size_t> (ii)];
+                if (it.bar != static_cast<int> (r) || (it.rest && it.type == 0)) continue;
+                const auto k = std::find (sys.staves.begin(), sys.staves.end(), it.staff) - sys.staves.begin();
+                if (k < first || k >= end) beats.push_back ({ (it.x + it.x1) * 0.5, t });
+            }
+            std::map<int, Fraction> at;
+            const auto how = settleBroken (sys, first, end, static_cast<int> (r), time.length(), beats, at);
+            if (how.answers != 1) continue;
+            // One voice that stops early or starts late is common; several are a sign of a misreading as well.
+            if (how.breaks > 1)
+                for (int k = first; k < end; ++k)
+                    out.staves[static_cast<size_t> (k)][r].problems.push_back ({ Issue::Warning, "Several voices begin or stop inside this bar without a rest. Check where its notes begin and how long they last." });
+            for (const auto& [ii, t] : at) settledAt[ii] = t;
+            for (const auto& [ii, n] : how.dots) items[static_cast<size_t> (ii)].dots = n;
+            for (int k = first; k < end; ++k)
+            {
+                std::vector<Box> guessed;
+                for (const auto& [ii, t] : how.triplets)
+                    if (items[static_cast<size_t> (ii)].staff == sys.staves[static_cast<size_t> (k)])
+                    {
+                        items[static_cast<size_t> (ii)].tuplet = t;
+                        for (const int h : items[static_cast<size_t> (ii)].heads) { const auto& g = page.glyphs[static_cast<size_t> (heads[static_cast<size_t> (h)].glyph)]; guessed.push_back (g.box); }
+                    }
+                if (! guessed.empty()) out.staves[static_cast<size_t> (k)][r].problems.push_back ({ Issue::Info, "Triplets without a printed 3 were read as triplets: the bar only adds up that way.", guessed });
+            }
+            for (int k = first; k < end; ++k) settledBars.insert ({ k, r });
+        }
+        first = end;
+    }
+
     // --- voices, timing and the check, bar by bar
     for (int k = 0; k < nStaves; ++k)
     {
@@ -3382,7 +3749,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 {
                     auto& it = items[static_cast<size_t> (ii)];
                     it.offset = settledAt[ii];
-                    if (it.rest && it.type == 0 && it.dots == 0 && length <= Fraction (4)) { it.measureRest = true; it.duration = length; }
+                    if (it.rest && it.type == 0 && it.dots == 0 && (length <= Fraction (4) || normals.size() == 1)) { it.measureRest = true; it.duration = length; }
                 }
                 std::stable_sort (normals.begin(), normals.end(), [&] (int a, int b) {
                     const auto& A = items[static_cast<size_t> (a)];

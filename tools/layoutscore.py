@@ -1,4 +1,4 @@
-"""Sixteen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
+"""Seventeen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -27,6 +27,9 @@ ms_two_times     a voice in C against a piano in 12/8, whose signature is follow
 ms_dotted_or_plain  12/8 C in every staff: a beat is written dotted or plain, whichever suits, with no 3
 ms_alternating   6/8 9/8 printed once in every staff; the bars then change between them with nothing
                  printed, over the end of a line too; bar 6 is all rests and must be marked
+ms_dense_piano   three voices on a staff, one from mid-bar (1), a head and a dot for two (2), triplets
+                 with no 3 under another voice (3), chords drawn across both staves (4), two voices'
+                 stems on one line (5), a voice that comes and goes twice (6), which must be marked
 """
 import os
 import sys
@@ -343,6 +346,34 @@ def dotted_or_plain(n, bars, title=""): return in_time(staff(n, bars, 0, title, 
 
 out["ms_dotted_or_plain"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
                                   [dotted_or_plain(1, tune, "Dotted or plain"), dotted_or_plain(2, over), dotted_or_plain(3, under)], "<systemHeaderTimeSigDistance>6</systemHeaderTimeSigDistance>")
+
+# --- piano music in three and four voices: a voice that comes and goes without a rest, two that
+# point the same way, a head and its dot for two, triplets with no 3, a chord drawn across both staves
+def hollow_flag(p, up):    # an eighth whose stem runs up into the other staff's chord, its flag not printed
+    return (f"<Chord><durationType>eighth</durationType><Stem><userLen>{up}</userLen><autoplace>0</autoplace></Stem><Hook><visible>0</visible></Hook>"
+            f"<StemDirection>up</StemDirection>{note(p)}</Chord>")
+
+
+dense = [
+    # the third voice begins on the third beat, its stems over the first's
+    two(two(notes("G5 E5", "half"), rest("eighth") + notes("C5 B4 C5", "eighth") + notes("G4 A4", "quarter")), skip(1, 2) + notes("C5 B4", "quarter")),
+    two(beat("E5", "half", dots=1) + notes("D5", "quarter"), notes("E5 C5 B4 C5 A4 C5 B4 G4", "eighth")),
+    two(notes("C6 B5", "half"), thirds("E5 G5 E5 D5 F5 D5 E5 G5 E5 D5 F5 D5")),
+    "".join(rest("eighth") + beat(p, "eighth", stem="up") for p in "C4 D4 E4 D4".split()),
+    two(two(notes("E5 F5", "half"), notes("G4", "whole")), notes("C5", "half")),
+    two(notes("G5 F5 E5 D5"), skip(1, 4) + notes("A4") + skip(1, 4) + notes("F4")),
+]
+bass = [
+    two(notes("C3 G3 E3 G3", "quarter"), notes("C3", "half")),
+    two(notes("A2 E3 C3 E3", "quarter"), beat("A2", "half", dots=1)),
+    notes("C3 G2 C3 G2", "quarter"),
+    two("".join(rest("eighth") + hollow_flag(p, 7) for p in "G3 F3 G3 F3".split()), notes("C3 G2 C3 G2", "quarter")),
+    notes("C3 G2", "half"),
+    notes("C3 G2 C3 G2"),
+]
+melody = [notes("E5 D5 C5 B4", "quarter"), notes("C5", "whole"), notes("G4 G4 G4 G4", "quarter"), notes("E4 F4", "half"), notes("C5", "whole"), notes("G4 A4 G4 F4")]
+out["ms_dense_piano"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                              [staff(1, melody, 0, "Dense piano", (3,)), staff(2, dense, 0), staff(3, bass, 0)])
 
 if __name__ == "__main__":
     for name, text in out.items():
