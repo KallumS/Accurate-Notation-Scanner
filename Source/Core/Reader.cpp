@@ -1229,8 +1229,15 @@ bool tieHeight (double width, double height)
     return std::abs (height - std::min (0.57 + 0.155 * (width - 3.0), 1.41)) < 0.07;
 }
 
-struct TieShape { bool tie = false, slur = false, either = false; };
-TieShape tieShape (double tilt, double offL, double offR, double fitL, double fitR, double width, double height)
+// Where a slur's ends stand when nobody has moved them: over the middle of its
+// note, or beside the stem of the first (0029).
+bool slurEnd (double offL, double offR)
+{
+    return std::abs (offL + 0.60) < 0.025 || std::abs (offR + 0.655) < 0.02 || (std::abs (offL + 0.90) < 0.02 && std::abs (offR - 0.35) < 0.02);
+}
+
+struct TieShape { bool tie = false, slur = false, either = false, moved = false; };   // moved: a tie by its height alone
+TieShape tieShape (double tilt, double offL, double offR, double fitL, double fitR, double width, double height, bool next)
 {
     // (0021: measured again on 20,000 curves between equal notes)
     TieShape t;
@@ -1240,7 +1247,17 @@ TieShape tieShape (double tilt, double offL, double offR, double fitL, double fi
     const int drawn = drawnAs (tilt, width, height);
     if (t.tie && level && drawn < 0 && fitL > 0.88 && fitR > 0.88 && slurHeight (width, height)) { t.tie = false; t.slur = true; }
     t.either = t.tie && level && drawn < 0 && slurHeight (width, height);
+    // Slurs are set exactly 0.9 or 1.1 spaces from their notes, ties never quite (0029).
+    // Higher than a tie as well, it is a slur four times in five: read so, and marked.
+    const double above = height - std::min (0.57 + 0.155 * (width - 3.0), 1.41);
+    auto slurFit = [] (double fit) { return std::min (std::abs (fit - 0.9), std::abs (fit - 1.1)) < 0.006; };
+    if (! t.slur && level && width >= 2.2 && above > 0.1 && drawn > 0 && slurFit (fitL) && slurFit (fitR)) { t.tie = false; t.slur = t.either = true; }
+    // Tilted, with an end exactly where a slur's stands, it is one.
+    if (! level && ((std::abs (offL + 0.60) < 0.025 && slurFit (fitL)) || (std::abs (offR + 0.655) < 0.02 && slurFit (fitR)))) { t.tie = false; t.slur = true; }
     if (t.tie || t.slur) return t;
+    // From one note to the next, a curve as flat as a tie is one wherever it was moved
+    // to, unless both its ends are still over the middles of the notes (0029).
+    if (next && drawn > 0 && (level ? ! (offL < -0.5 && offR < -0.44) && above > -0.1 && above < 0.2 : true)) { t.tie = t.moved = true; return t; }
     // A slur flattened, or moved clear of an accent; a long one is never this flat.
     const bool middles = offL < -0.55 && offR < -0.45 && width < 20.0;
     if (offL > 1.3 || offR > 1.3)   // stops short of an accidental or another head
@@ -1273,6 +1290,9 @@ TieShape tieShape (double tilt, double offL, double offR, double fitL, double fi
     }
     t.slur = std::abs (tilt) > 0.25 && ! (std::abs (tilt) < 0.8 && (tieEnd (offL, fitL) || tieEnd (offR, fitR)));
     t.tie = ! t.slur && drawn > 0;
+    // Tilted and as high as a slur: one with an end where slurs have it; the others are
+    // ties as often as slurs, and are marked (0029).
+    if (next && ! t.slur && drawn < 0) (slurEnd (offL, offR) ? t.slur : t.either) = true;
     return t;
 }
 
@@ -1372,7 +1392,7 @@ void PageReader::findTies()
         };
 
         int bestA = -1, bestB = -1;
-        bool bestShaped = false;
+        bool bestShaped = false, bestMoved = false;
         double bestCost = 1e9;
         std::vector<int> starts, ends;
         // Heads near either end, on whichever staff (a tie above a staff
@@ -1430,7 +1450,7 @@ void PageReader::findTies()
                                     && items[static_cast<size_t> (headItem[static_cast<size_t> (a)])].dir * items[static_cast<size_t> (headItem[static_cast<size_t> (b)])].dir < 0;
                     }
                 const auto shape = tieShape ((cv.right.y - cv.left.y) / sp, offL, offR, fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp,
-                                             cv.box.width() / sp, cv.box.height() / sp);
+                                             cv.box.width() / sp, cv.box.height() / sp, nextTo (a, b));
                 if (std::getenv ("ANS_DEBUG_TIES") != nullptr)
                     std::fprintf (stderr, "PAIR %zu %d-%d tie %d slur %d drawn %d off %.2f %.2f fit %.2f %.2f same %d next %d\n", c, a, b, shape.tie, shape.slur, drawn, offL, offR,
                                   fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp, sameLineBetween (a, b), nextTo (a, b));
@@ -1440,7 +1460,10 @@ void PageReader::findTies()
                 if (shape.tie ? sameLineBetween (a, b) && ! nextTo (a, b) : ! nextTo (a, b)) continue;
                 const double cost = fit (a, cv.left.y) + fit (b, cv.right.y)
                                   + std::abs (cv.left.x - A.x1) * 0.3 + std::abs (cv.right.x - B.x0) * 0.3 + (otherStem ? sp : 0.0);
-                if (cost < bestCost) { bestCost = cost; bestA = a; bestB = b; bestShaped = shape.tie; }
+                // Of two pitches it may join, it is the tie of the one it is placed for.
+                const bool otherPitch = bestA >= 0 && heads[static_cast<size_t> (bestA)].line != A.line;
+                const double placed = otherPitch ? (shape.moved ? sp : 0.0) - (bestMoved ? sp : 0.0) : 0.0;
+                if (cost + placed < bestCost) { bestCost = cost; bestA = a; bestB = b; bestShaped = shape.tie; bestMoved = shape.moved; }
             }
         if (std::getenv ("ANS_DEBUG_TIES") != nullptr)
         {
@@ -1469,7 +1492,11 @@ void PageReader::findTies()
         // A tie running off the end of a system, or in from the start of one.
         if (drawn < 0 || std::abs (tilt) >= 0.8 || cv.box.height() < 0.46 * sp) continue;      // a slur does
         const auto& sys = layout.systems[static_cast<size_t> (staff.system)];
-        if (cv.right.x >= sys.x1 - 2.5 * sp)
+        // It is cut at the last barline: a new key or time printed after that stands clear of it.
+        double end = sys.x1;
+        if (! sys.bars.empty() && std::none_of (heads.begin(), heads.end(), [&] (const Head& h) { return layout.staves[static_cast<size_t> (h.staff)].system == staff.system && h.x0 > sys.bars.back().x1; }))
+            end = std::min (end, sys.bars.back().x0);
+        if (cv.right.x >= end - 2.5 * sp)
         {
             for (int a : starts)
                 if (! taken (startSides, a, side) && heads[static_cast<size_t> (a)].x1 < cv.right.x)

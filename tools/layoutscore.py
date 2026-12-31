@@ -33,6 +33,9 @@ ms_dense_piano   three voices on a staff, one from mid-bar (1), a head and a dot
                  marked; a staff with a grace note and nothing else, its note being on the other (7)
 ms_shared_ties   one head for two voices, tied in the upper voice (1), the lower (2), both (3); a tie for the lower
                  voice's longer note (4); two heads side by side, the longer tied over the other's repeats (5, 6)
+ms_cut_ties      ties cut by the end of a line that prints the next time after its last barline (2), or key and time (5), and a
+                 slur cut there (8); ties moved so that one end is over the middle of its note (1, 4) or stops short (7)
+ms_unsure_curves slurs moved so that nothing tells them from ties: one tilted (1), one level and flattened (3)
 """
 import os
 import sys
@@ -393,6 +396,45 @@ shared = [
     two(notes("A4 A4 A4 C5"), tied("A4", "half", 2)),
 ]
 out["ms_shared_ties"] = score([part([1], "Piano", "G")], [staff(1, shared, 0, "Shared ties", (3,))])
+
+# --- ties cut by the end of a line, before the time, or key and time, printed for the next
+def over(p, typ, k, kind, dots=0): return beat(p, typ, dots=dots, **{kind: (0, k)})
+
+
+def back(p, typ, k, kind, dots=0): return beat(p, typ, dots=dots, **{kind: (k, 0)})
+
+
+
+def nudged(p, typ, k, x1, x4, y): return beat(p, typ, tie=(0, k), moved=by("Tie", x1, x4, y)) + beat(p, typ, tie=(k, 0))
+
+
+cut = [
+    nudged("A4", "half", 2, 0.75, 0.25, 0.35),
+    notes("C5 B4") + over("A4", "half", 2, "tie"),
+    time(3) + back("A4", "half", 2, "tie") + notes("B4"),
+    nudged("E5", "quarter", 1, -0.25, -0.1, -0.35) + notes("D5"),
+    notes("E5") + over("D5", "half", 2, "tie"),
+    key_sig(-2) + time(4) + back("D5", "quarter", 2, "tie") + notes("C5 Bb4 A4"),
+    nudged("G4", "half", 2, 1.2, 0, 0),
+    notes("F4 G4") + over("A4", "half", 2, "slur"),
+    key_sig(0) + time(3) + back("A4", "quarter", 2, "slur") + notes("G4 F4"),
+    notes("G4 E4 C4"),
+]
+out["ms_cut_ties"] = score([part([1], "Voice", "G")], [staff(1, cut, 0, "Cut ties", (2, 5, 8))])
+
+# Slurs between equal notes moved by hand so that nothing on the page tells them from ties: these are marked
+def bent(p, typ, k, x1, x4, y1, y4, flat=0):
+    moved = f'<SlurSegment no="0"><o1 x="{x1}" y="{y1}"/><o2 x="0" y="{-flat}"/><o3 x="0" y="{-flat}"/><o4 x="{x4}" y="{y4}"/></SlurSegment>'
+    return beat(p, typ, slur=(0, k), moved=moved) + beat(p, typ, slur=(k, 0))
+
+
+unsure = [
+    bent("F4", "half", 2, 0.3, -0.3, 0.15, 0),
+    notes("G4 F4", "half"),
+    bent("F4", "quarter", 1, 0.3, -0.3, 0, 0, 0.4) + notes("G4 F4"),
+    notes("G4 F4", "half"),
+]
+out["ms_unsure_curves"] = score([part([1], "Voice", "G")], [staff(1, unsure, 0, "Unsure", ())])
 
 if __name__ == "__main__":
     for name, text in out.items():

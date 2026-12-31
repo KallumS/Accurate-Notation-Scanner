@@ -67,3 +67,18 @@ Still open: accidentals that push chords aside, clefs before crossing hands, tie
 ![Before and after](../shared-ties-before-after.png)
 
 Still open: ties drawn as tall as slurs, or cut by the end of a line; accidentals that push chords aside; clefs before crossing hands.
+
+## 2026-12-31: ties cut by a line's end, or drawn like slurs (0029)
+
+- The 680 bars left were sorted by cause first. The largest that could be put right was a tie cut at the last barline when
+  a new key or time is printed after it: the line was measured to its end, not to the barline.
+- MuseScore's slurs stand exactly 0.9 or 1.1 spaces from the note. That tells many moved slurs from ties.
+- The first full count showed eight notes lost in one quartet: a curve went to the wrong one of two pitches. Preferring the
+  pitch it is placed for mended half of that but spoiled five songs, which only the second full count showed: on a shared
+  note it chose the wrong voice. It now decides between different pitches only; one bar of that quartet is still wrong.
+- LilyPond's engraving of the made score reads right too. The 200 small pieces, hairpins and dynamics did not change.
+- 109 tests pass, two of them new. Bars better 178, worse 8, one of them unmarked; one other bar lost its mark.
+
+![Before and after](../cut-ties-before-after.png)
+
+Still open: ties between notes spelled differently; accidentals that push chords aside; clefs before crossing hands.

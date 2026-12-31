@@ -186,6 +186,15 @@ TEST ("MuseScore: a curve placed as a tie and as high as a slur, or the reverse,
     for (const auto& i : c.read.issues) if (i.message.find ("The curve between these two equal notes") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
     CHECK ((marked == std::set<int> { 1, 2, 3 }));
 }
+TEST ("MuseScore: ties cut by a line's end before a new key and time, and ties moved at one end") { checkFixture ("ms_cut_ties"); }
+TEST ("Curves the page cannot tell are marked: one tilted, one level and flattened")
+{
+    // Bars 1 and 3 hold one such curve each; bars 2 and 4 have none (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_unsure_curves.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.message.find ("The curve between these two equal notes") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 1, 3 }));
+}
 TEST ("LilyPond: Monteverdi madrigal") { checkFixture ("ly_monteverdi_madrigal.3.1"); }
 TEST ("LilyPond: Bach chorale BWV 187.7") { checkFixture ("ly_bach_bwv187.7"); }
 

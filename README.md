@@ -45,7 +45,7 @@ about particular notes, they are ringed on both. Cmd+G goes to the next one.
 
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
-Of 249 scores that passed every check, 198 matched the original exactly.
+Of 244 scores that passed every check, 200 matched the original exactly.
 Proof-read anything that matters.
 
 Each score ends as one of these:
