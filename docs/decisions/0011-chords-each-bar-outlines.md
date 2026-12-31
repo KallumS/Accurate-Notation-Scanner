@@ -55,3 +55,10 @@ diminished seventh by its function, not its bass.
   what sounds, not a mistake in it.
 - The key signature is read as its major key (the mode is not printed);
   it only spells and settles ScaleView's draws.
+
+## Since
+
+**29 December 2026:** ScaleView Pro's 0015 and 0016 are in `Chords.cpp`: a draw
+nothing else settles counts up from the key's root, so a chord reads the same
+way in every key, and a five- or six-note scale's 3rd and 5th are its own.
+Diffed against Pro 1.4.0 over 53,484 voicings in twelve keys: no differences.
