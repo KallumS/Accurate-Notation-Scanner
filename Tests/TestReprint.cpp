@@ -76,6 +76,24 @@ TEST ("Redrawn: beats written dotted or plain get no 3, as on the page")
     sameHeads ("ms_dotted_or_plain");
 }
 
+TEST ("Redrawn: where two voices share a note, each tie is on the side it is printed")
+{
+    sameHeads ("ms_shared_ties");
+    const auto pdf = readPdf (fixture ("ms_shared_ties.pdf"));
+    const auto c = convertPdf (fixture ("ms_shared_ties.pdf"));
+    const auto again = reprint (c.read.score, 0);
+    CHECK_EQ (pdf.pages[0].curves.size(), size_t (7));
+    CHECK_EQ (again.curves.size(), size_t (7));
+    for (const auto& printed : pdf.pages[0].curves)
+    {
+        const bool up = (printed.left.y + printed.right.y) * 0.5 > printed.box.cy();
+        int found = 0;
+        for (const auto& r : again.curves)
+            found += std::abs (r.x0 - printed.left.x) < 6 && std::abs (r.x1 - printed.right.x) < 6 && (r.bow < 0) == up;
+        CHECK_EQ (found, 1);
+    }
+}
+
 TEST ("A note read a step too high is redrawn a step too high")
 {
     auto c = convertPdf (fixture ("ms_piano_things.pdf"));

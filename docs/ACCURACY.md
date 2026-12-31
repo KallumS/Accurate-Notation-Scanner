@@ -8,22 +8,24 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,349 | 89.68% → **97.49%** | 97.69% | 5.68% → **1.33%** | 5.31% |
+| OpenScore Lieder | 1,349 | 89.68% → **97.50%** | 97.70% | 5.68% → **1.29%** | 5.33% |
 | OpenScore String Quartets | 132 | 91.92% → **99.07%** | 99.11% | 9.38% → **0.26%** | 2.21% |
-| Mozart piano sonatas | 58 | 96.56% → **99.11%** | 99.10% | 1.53% → **0.65%** | 7.84% |
-| Beethoven quartets | 70 | 97.34% → **99.82%** | 99.81% | 3.73% → **0.13%** | 2.29% |
-| **All four** (3.46 million notes) | 1,609 | 91.55% → **98.45%** | | 7.34% → **0.63%** | |
+| Mozart piano sonatas | 58 | 96.56% → **99.12%** | 99.10% | 1.53% → **0.65%** | 7.85% |
+| Beethoven quartets | 70 | 97.34% → **99.82%** | 99.82% | 3.73% → **0.13%** | 2.29% |
+| **All four** (3.46 million notes) | 1,609 | 91.55% → **98.46%** | | 7.34% → **0.62%** | |
 
 - **The count was mended (0024), so these figures replace earlier ones and are not to be set
   beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
   96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,530 unmarked bars,
   is the reader's work on rests (0023), but for a few bars from 0025 and 0026.
-- **The latest step is piano music in three and four voices (0027):** 96.75% → 98.45%. Staves with three voices:
+- **The latest step is ties on a note that two voices share (0028):** bars wrong only there and not marked, 191 → 79;
+  all unmarked wrong bars, 4,314 → 4,194.
+- **The step before was piano music in three and four voices (0027):** 96.75% → 98.45%. Staves with three voices:
   72% → 26% of their bars wrong; four voices: 93% → 46%. Much of what is left there is marked.
-- **"Passed every check" is not proof:** 249 scores did, and 198 of them were exact.
+- **"Passed every check" is not proof:** 249 scores did, and 202 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
   differently from the original. In those 71, notes right went from 72.8% to 94.3%, and unmarked
-  wrong bars from 5,120 to 912: still 29% of all the songs' unmarked wrong bars.
+  wrong bars from 5,120 to 908: still 30% of all the songs' unmarked wrong bars.
 - **What to expect from a song not seen before** (measured before 0027): 634 songs were kept aside while the rules for
   ordinary mistakes, ties and rests were made (0021-0023). They read 94.2% of notes right, with
   0.94% of bars wrong and unmarked (93.7% and 1.79% before those rules). One fault of the new rules

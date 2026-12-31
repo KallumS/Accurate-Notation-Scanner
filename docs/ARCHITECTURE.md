@@ -39,7 +39,7 @@ PDF ──MuPDF──▶ PageInk ──Layout──▶ staves, systems, parts, b
   What belongs to a system when no line joins it: 0020.
 - **Reader** does the music, staff by staff and bar by bar (see the
   comments at the top of `Reader.h`), then the whole-score passes: tie
-  consistency (0021, 0022), octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, whose and how long the rests are (0023), bars that change between two time signatures (0025), beats written dotted or plain (0026), voices that begin or stop inside a bar (0027), the bar check.
+  consistency (0021, 0022), octave lines (0016), timing over a whole part (0017), multi-bar rests expanded, pickup bar, whose and how long the rests are (0023), bars that change between two time signatures (0025), beats written dotted or plain (0026), voices that begin or stop inside a bar (0027), whose a tie on a shared note is (0028), the bar check.
 - **Reprint** draws a page again from the Score, as named symbols and lines
   with places but no fonts, for looking at beside the print (0018).
 - **MusicXml** writes partwise MusicXML 4.0 with exact divisions.

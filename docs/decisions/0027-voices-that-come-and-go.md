@@ -37,4 +37,4 @@ staves with three voices were wrong, and 93% of those with four.
   the bar now upsets the timing of that bar; it is marked.
 - `ms_dense_piano` must read exactly, with only bar 6 marked.
 - Still wrong: chords pushed far aside by accidentals, a clef change before a note that crosses hands,
-  a quarter in an unprinted triplet, ties on heads that two voices share.
+  a quarter in an unprinted triplet. (Ties on heads that two voices share: since then, 0028.)

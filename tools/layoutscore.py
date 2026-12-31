@@ -31,6 +31,8 @@ ms_dense_piano   three voices on a staff, one from mid-bar (1), a head and a dot
                  with no 3 under another voice (3), chords drawn across both staves (4), two voices'
                  stems on one line (5), a voice that comes and goes twice (6), which must be
                  marked; a staff with a grace note and nothing else, its note being on the other (7)
+ms_shared_ties   one head for two voices, tied in the upper voice (1), the lower (2), both (3); a tie for the lower
+                 voice's longer note (4); two heads side by side, the longer tied over the other's repeats (5, 6)
 """
 import os
 import sys
@@ -377,6 +379,20 @@ bass = [
 melody = [notes("E5 D5 C5 B4", "quarter"), notes("C5", "whole"), notes("G4 G4 G4 G4", "quarter"), notes("E4 F4", "half"), notes("C5", "whole"), notes("G4 A4 G4 F4"), notes("E4", "whole")]
 out["ms_dense_piano"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
                               [staff(1, melody, 0, "Dense piano", (3,)), staff(2, dense, 0), staff(3, bass, 0)])
+
+# --- ties on a note that two voices share: the side of the curve says whose it is
+def tied(p, typ, k): return beat(p, typ, tie=(0, k)) + beat(p, typ, tie=(k, 0))
+
+
+shared = [
+    two(tied("C5", "quarter", 1) + notes("D5 E5"), notes("C5 C5 B4 A4")),
+    two(notes("C5 C5 D5 E5"), tied("C5", "quarter", 1) + notes("B4 A4")),
+    two(tied("C5", "quarter", 1) + notes("D5 E5"), tied("C5", "quarter", 1) + notes("B4 A4")),
+    two(notes("A4 C5 E5 C5", "eighth") + notes("D5 E5"), tied("A4", "quarter", 1) + notes("B4 G4")),
+    two(tied("B4", "half", 2), notes("B4 B4 B4 G4")),
+    two(notes("A4 A4 A4 C5"), tied("A4", "half", 2)),
+]
+out["ms_shared_ties"] = score([part([1], "Piano", "G")], [staff(1, shared, 0, "Shared ties", (3,))])
 
 if __name__ == "__main__":
     for name, text in out.items():

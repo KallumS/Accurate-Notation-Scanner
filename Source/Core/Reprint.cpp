@@ -368,8 +368,9 @@ private:
                 const auto& [l, n] = notes[i];
                 const double y = st.y (l);
                 const bool above = e->stem == 0 ? (notes.size() > 1 ? i * 2 < notes.size() : ! severalVoices || e->voice == 1) : e->stem < 0;
+                // Between two voices a tie is on its own voice's side (0028).
                 if (n->tieStart || n->tieStop)
-                    tied.push_back ({ e, n, barStart + e->offset, barStart + e->offset + e->duration, st, y, pl.page, notes.size() > 1 && e->stem != 0 ? (i * 2 < notes.size()) : above });
+                    tied.push_back ({ e, n, barStart + e->offset, barStart + e->offset + e->duration, st, y, pl.page, e->stem == 0 ? above : notes.size() > 1 ? i * 2 < notes.size() : severalVoices ? e->stem > 0 : above });
                 if (! here) continue;
                 symbol (headName (*n, e->type), n->box.x0, y, size);
                 for (int ledger = 10; ledger <= l; ledger += 2) line (n->box.x0 - 0.35 * sp, st.y (ledger), n->box.x1 + 0.35 * sp, st.y (ledger), 0.13 * sp);

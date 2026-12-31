@@ -130,6 +130,22 @@ TEST ("MuseScore: a voice in C against a piano in 12/8 with both signatures prin
 TEST ("MuseScore: bars that change between 6/8 and 9/8, printed once") { checkFixture ("ms_alternating"); }
 TEST ("MuseScore: 12/8 and C together, beats written dotted or plain") { checkFixture ("ms_dotted_or_plain"); }
 TEST ("MuseScore: three voices on a staff of the piano, coming and going, and chords across both staves") { checkFixture ("ms_dense_piano"); }
+TEST ("MuseScore: ties on a note two voices share, each in the voice on the curve's side") { checkFixture ("ms_shared_ties"); }
+// From the page: bar 1's curve is above, bar 2's below, bar 3 has one of each. Nothing is in doubt.
+TEST ("A tie on a shared note goes to the upper voice, the lower, or both, and nothing is marked")
+{
+    const auto c = convertPdf (fixture ("ms_shared_ties.pdf"));
+    for (const auto& i : c.read.issues) CHECK (i.level == Issue::Info);
+    const bool up[3] = { true, false, true }, down[3] = { false, true, true };
+    for (size_t b = 0; b < 3; ++b)
+        for (const auto& e : c.read.score.parts.front().measures[b].events)
+        {
+            if (e.rest || e.offset > Fraction (1)) continue;
+            const bool tied = e.stem > 0 ? up[b] : down[b];
+            CHECK_EQ (e.notes.front().tieStart, tied && e.offset == Fraction (0));
+            CHECK_EQ (e.notes.front().tieStop, tied && e.offset == Fraction (1));
+        }
+}
 // Each bar but the last has one reading that fits; in bar 6 a voice comes and goes twice, so it is read and marked.
 TEST ("Three voices on a staff: only the bar where a voice keeps coming and going is marked")
 {

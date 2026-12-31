@@ -55,3 +55,15 @@ Still open: ties where two voices share a head; notes missing or added where voi
 ![Before and after](../dense-piano-before-after.png)
 
 Still open: accidentals that push chords aside, clefs before crossing hands, ties on shared heads.
+
+## 2026-12-31: ties on a note two voices share (0028)
+
+- A fifth of all unmarked wrong bars (874 of 4,166 by a quicker count) are wrong only in a tie; 191 of those on a shared note.
+- The page had the answer all along: above for the upper voice, below for the lower. One rule took 191 to 88; two heads side by side, to 79.
+- The picture for this log showed that Compare drew two-voice ties on the opposite side; put right, and tested against the print.
+- LilyPond draws them alike: the six bars of the made score, engraved there too, read right. The 200 small pieces did not change.
+- 107 tests pass, three of them new. All collections were counted again: 104 pieces better, 8 a note or two worse.
+
+![Before and after](../shared-ties-before-after.png)
+
+Still open: ties drawn as tall as slurs, or cut by the end of a line; accidentals that push chords aside; clefs before crossing hands.
