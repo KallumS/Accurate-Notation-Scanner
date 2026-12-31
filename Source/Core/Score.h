@@ -70,6 +70,14 @@ struct TimeSignature
     std::vector<TimeSignature> alternating {};
     bool printed = true;
     Fraction length() const { return Fraction (beats * 4, beatType); }
+    // The two count the same beats (12/8 C): any beat may be written dotted or plain (0026).
+    bool dottedOrPlain() const { return alternating.size() == 2 && sameBeats (alternating[0], alternating[1]); }
+    static bool sameBeats (const TimeSignature& a, const TimeSignature& b)
+    {
+        auto count = [] (const TimeSignature& t) { return t.beatType >= 8 && t.beats % 3 == 0 ? t.beats / 3 : t.beats; };
+        const auto x = a.length() < b.length() ? a.length() : b.length(), y = a.length() < b.length() ? b.length() : a.length();
+        return count (a) == count (b) && y * Fraction (2) == x * Fraction (3);
+    }
     friend bool operator== (const TimeSignature& a, const TimeSignature& b) { return a.beats == b.beats && a.beatType == b.beatType && a.symbol == b.symbol; }
 };
 
@@ -98,6 +106,7 @@ struct Tuplet
     int actual = 0, normal = 0;    // 3 in the time of 2: actual 3, normal 2
     bool start = false, stop = false;
     bool bracket = false;
+    bool shown = true;             // its number is printed
     bool active() const { return actual > 0; }
 };
 

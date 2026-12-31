@@ -396,7 +396,11 @@ std::string toMusicXml (const Score& score)
                             }
                             if (tuplet)
                             {
-                                if (e.tuplet.start) w.empty ("tuplet", { { "type", "start" }, { "bracket", e.tuplet.bracket ? "yes" : "no" } });
+                                if (e.tuplet.start) 
+                                {
+                                    if (e.tuplet.shown) w.empty ("tuplet", { { "type", "start" }, { "bracket", e.tuplet.bracket ? "yes" : "no" } });
+                                    else w.empty ("tuplet", { { "type", "start" }, { "bracket", "no" }, { "show-number", "none" } });
+                                }
                                 if (e.tuplet.stop) w.empty ("tuplet", { { "type", "stop" } });
                             }
                             if (! arts.empty())

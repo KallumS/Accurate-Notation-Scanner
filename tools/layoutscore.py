@@ -1,4 +1,4 @@
-"""Fifteen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
+"""Sixteen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -24,6 +24,7 @@ ms_rests         a pickup in which the voice rests and another voice is hidden, 
                  that completes it; rests of the piano's upper staff that hang nearer to the lower one
                  (bar 2) and the reverse (bar 3); a rest under a triplet of the other voice (bar 4)
 ms_two_times     a voice in C against a piano in 12/8, whose signature is followed by a C for the singer
+ms_dotted_or_plain  12/8 C in every staff: a beat is written dotted or plain, whichever suits, with no 3
 ms_alternating   6/8 9/8 printed once in every staff; the bars then change between them with nothing
                  printed, over the end of a line too; bar 6 is all rests and must be marked
 """
@@ -313,6 +314,35 @@ def changing(n, bars, title=""):
 
 out["ms_alternating"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
                               [changing(1, tune, "Alternating"), changing(2, over), changing(3, under)], "<systemHeaderTimeSigDistance>5</systemHeaderTimeSigDistance>")
+
+# --- 12/8 and C together: any beat may be written dotted or plain, with no 3 printed
+def quiet(inner): return ("<Tuplet><numberType>2</numberType><bracketType>2</bracketType><normalNotes>2</normalNotes><actualNotes>3</actualNotes><baseNote>eighth</baseNote></Tuplet>" + inner + "<endTuplet/>")
+
+
+def thirds(s): return "".join(quiet(notes(" ".join(b), "eighth")) for b in zip(*[iter(s.split())] * 3))
+
+
+def held(p): return quiet(beat(p, "quarter", dots=1))
+
+
+def limp(a, b): return quiet(beat(a, "quarter") + beat(b, "eighth"))
+
+
+C = "<TimeSig><subtype>1</subtype><sigN>4</sigN><sigD>4</sigD></TimeSig>"
+TWELVE = sign("timeSig1", -4.4, 1) + sign("timeSig2", -3.2, 1) + sign("timeSig8", -3.8, 3)
+tune = [notes("G4 A4 B4 C5", "eighth") + notes("D5 E5", "quarter"), limp("C5", "B4") + held("A4") + notes("G4", "half"), "<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>",
+        beat("E5", "half", dots=1) + limp("D5", "C5"), notes("C5", "whole")]
+over = [thirds("C5 E5 G5 C5 E5 G5 D5 F5 A5 D5 F5 A5"), held("C5") + thirds("E5 G5 C5") + held("B4") + held("D5"), notes("C5 D5 E5 F5", "quarter"),
+        thirds("C5 E5 G5") + notes("C5 D5", "eighth") + thirds("E5 G5 C5") + notes("E5", "quarter"), notes("G4", "whole")]
+under = [held("C3") + held("G3") + held("D3") + held("F3"), thirds("C3 E3 G3 C3 E3 G3 G2 B2 D3 G2 B2 D3"), notes("C3 G2 C3 F2", "quarter"),
+         notes("C3 E3", "half"), notes("C3", "whole")]
+
+
+def dotted_or_plain(n, bars, title=""): return in_time(staff(n, bars, 0, title, (3,)), C + TWELVE)
+
+
+out["ms_dotted_or_plain"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                                  [dotted_or_plain(1, tune, "Dotted or plain"), dotted_or_plain(2, over), dotted_or_plain(3, under)], "<systemHeaderTimeSigDistance>6</systemHeaderTimeSigDistance>")
 
 if __name__ == "__main__":
     for name, text in out.items():

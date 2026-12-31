@@ -129,7 +129,7 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
 - Instruments from part names, transposition from key signatures (0013):
   96/96 parts right on `tools/transposingscore.py` engravings.
 - The worst songs (0020), ordinary mistakes (0021, ties 0022, rests 0023) and a mended count (0024),
-  2026-12-30: all four collections 96.72% of notes right, 0.66% of bars wrong with no mark (0025: bars that alternate between two times). `tools/layoutscore.py` makes the test scores.
+  2026-12-30: all four collections 96.75% of notes right, 0.66% of bars wrong with no mark (0025: bars that alternate between two times; 0026: 12/8 and C together). `tools/layoutscore.py` makes the test scores.
 - An outside review (2026-12-29, docs/sessions): the November figures for marked bars, further
   down in docs/ACCURACY.md, are the old generous count.
 - The Mac CI job is cancelled by GitHub before it starts (account's Mac

@@ -128,6 +128,18 @@ TEST ("MuseScore: ties and slurs moved by hand, told apart by how high they arch
 TEST ("MuseScore: rests in a pickup and the bar that completes it, between two staves, under a triplet") { checkFixture ("ms_rests"); }
 TEST ("MuseScore: a voice in C against a piano in 12/8 with both signatures printed") { checkFixture ("ms_two_times"); }
 TEST ("MuseScore: bars that change between 6/8 and 9/8, printed once") { checkFixture ("ms_alternating"); }
+TEST ("MuseScore: 12/8 and C together, beats written dotted or plain") { checkFixture ("ms_dotted_or_plain"); }
+TEST ("Beats written dotted or plain: every bar is settled, and stays in C")
+{
+    const auto c = convertPdf (fixture ("ms_dotted_or_plain.pdf"));
+    for (const auto& i : c.read.issues) CHECK (i.level == Issue::Info);
+    for (const auto& p : c.read.score.parts)
+        for (size_t b = 0; b < p.measures.size(); ++b)
+        {
+            CHECK_EQ (p.measures[b].time.has_value(), b == 0);
+            if (b == 0) CHECK (p.measures[b].time->beats == 4 && p.measures[b].time->beatType == 4);
+        }
+}
 
 // Bar 6 is rests in every staff, so nothing tells its length; every other bar tells.
 TEST ("Bars between two time signatures: only the one that cannot be told is marked, and nothing unprinted is shown as printed")

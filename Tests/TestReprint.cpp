@@ -65,6 +65,16 @@ TEST ("Redrawn: two time signatures side by side, once in each of three staves")
     CHECK_EQ (nine, 3);
     sameHeads ("ms_alternating");
 }
+TEST ("Redrawn: beats written dotted or plain get no 3, as on the page")
+{
+    const auto c = convertPdf (fixture ("ms_dotted_or_plain.pdf"));
+    int threes = 0, eight = 0, common = 0;
+    for (const auto& s : reprint (c.read.score, 0).symbols) { threes += s.name == "tuplet3"; eight += s.name == "timeSig8"; common += s.name == "timeSigCommon"; }
+    CHECK_EQ (threes, 0);
+    CHECK_EQ (eight, 3);
+    CHECK_EQ (common, 3);
+    sameHeads ("ms_dotted_or_plain");
+}
 
 TEST ("A note read a step too high is redrawn a step too high")
 {

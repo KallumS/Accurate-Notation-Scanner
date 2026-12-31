@@ -559,7 +559,7 @@ private:
         std::stable_sort (events.begin(), events.end(), [] (auto* a, auto* c) { return a->offset < c->offset; });
         for (const auto* e : events)
         {
-            if (! e->tuplet.active()) continue;
+            if (! e->tuplet.active() || ! e->tuplet.shown) continue;
             if (e->tuplet.start) open[e->voice] = e;
             if (! e->tuplet.stop || open[e->voice] == nullptr) continue;
             const auto* a = open[e->voice];

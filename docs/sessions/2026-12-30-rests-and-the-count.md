@@ -33,4 +33,13 @@ Still open: ties where two voices share a head; notes missing or added where voi
 - All collections were counted again: one comparable piece changed, for the better. 99 tests pass, three
   of them new.
 
-Still open: songs in 12/8 C, whose dotted bars are not fitted into C.
+## 2026-12-31: 12/8 and C together (0026)
+
+- Each beat is dotted or plain; the staves together say which. *For Ever Mine* 41% -> 100% of notes,
+  *Le Balcon* 69% -> 84%.
+- On the way: with parts mixed together two answers often fitted (a voice "continued" in another part), so
+  ends and beginnings are matched part by part. Letting voices stop without a rest settled more bars but
+  left two wrong ones unmarked, so those answers are now marked.
+- All collections were counted again: only these two songs changed. 102 tests pass, three of them new.
+
+Still open: *Le Balcon*'s piano in three and four voices.

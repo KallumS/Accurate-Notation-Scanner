@@ -26,7 +26,6 @@ others were marked, and rests in them had the wrong length.
   64 staves' bars marked needlessly -> 8, and every bar still wrong is marked. Berg, Op. 3: nine
   bars of 3/8 with dashed barlines are nine bars again, as in the original, not three; that piece cannot be
   compared as a whole. No other piece changed.
-- Two songs with 12/8 C in every staff (*For Ever Mine*, *Le Balcon*) are still read badly, 41% and 69% of notes
-  right, mostly marked: bars in dotted notes are not fitted into C.
+- Songs with 12/8 C in every staff (*For Ever Mine*, *Le Balcon*) need a rule of their own: 0026.
 - MusicXML has no way to say "6/8 and 9/8 by turns", so another program shows only the first bar's signature.
 - `ms_alternating` must read exactly, with only its all-rest bar marked.
