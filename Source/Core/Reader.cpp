@@ -353,7 +353,7 @@ private:
     bool settleTiming (const System& sys, int first, int end, int bar, Fraction length, std::map<int, Fraction>& at) const;
     struct Dot { int staff; double x, y; };
     std::vector<Dot> firstDots;      // the dots beside notes, not those that follow another
-    struct Broken { int breaks = 0, known = 0, answers = 0; std::map<int, int> dots; std::map<int, Tuplet> triplets; };     // how many voices begin or stop inside the bar; columns whose beat another part tells
+    struct Broken { int breaks = 0, known = 0, answers = 0; std::map<int, int> dots; std::map<int, Tuplet> triplets; bool confirmed = true; };     // confirmed: something plain sounds with the triplets, or their notes are all equal. How many voices begin or stop inside the bar; columns whose beat another part tells
     Broken settleBroken (const System& sys, int first, int end, int bar, Fraction length, const std::vector<std::pair<double, Fraction>>& beats, std::map<int, Fraction>& at) const;
     int staffOfMark (const System& sys, const std::vector<double>& lyrics, double y) const;
     struct DynamicRead { int staff = 0; Box box; int bar = 0; Fraction offset; };   // a printed dynamic, and the note it is at
@@ -2273,6 +2273,7 @@ PageReader::Broken PageReader::settleBroken (const System& sys, int first, int e
     out.breaks = best;
     if (out.answers != 1) return out;
     out.dots = answers.front().dots;
+    std::set<int> alone;       // the kinds of notes in triplets with nothing plain beside them
     for (const auto& column : columns)
         for (int ii : column.items)
         {
@@ -2280,8 +2281,13 @@ PageReader::Broken PageReader::settleBroken (const System& sys, int first, int e
             const int by = *std::find_if (column.stems.begin(), column.stems.end(), [&] (int o) { return o == ii || (item (ii).stem >= 0 && item (o).stem == item (ii).stem); });
             const auto& place = answers.front().places.at (by);
             at[ii] = place.at;
+            // Notes that are triplets in every voice at once line up just as well as anything else would.
+            if (place.triplet && ! column.known && std::none_of (answers.front().places.begin(), answers.front().places.end(), [&] (const auto& p) {
+                    return ! p.second.triplet && ! item (p.first).rest && ! (place.at < p.second.at) && place.at < p.second.at + itemDuration (item (p.first)); }))
+                alone.insert (item (ii).type);
             if (place.triplet) out.triplets[ii] = { 3, 2, place.start, place.stop, false, false };
         }
+    out.confirmed = alone.size() < 2;
     return out;
 }
 
@@ -3574,7 +3580,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         items[static_cast<size_t> (ii)].tuplet = t;
                         for (const int h : items[static_cast<size_t> (ii)].heads) { const auto& g = page.glyphs[static_cast<size_t> (heads[static_cast<size_t> (h)].glyph)]; guessed.push_back (g.box); }
                     }
-                if (! guessed.empty()) out.staves[static_cast<size_t> (k)][r].problems.push_back ({ Issue::Info, "Triplets without a printed 3 were read as triplets: the bar only adds up that way.", guessed });
+                if (! guessed.empty()) out.staves[static_cast<size_t> (k)][r].problems.push_back ({ how.confirmed ? Issue::Info : Issue::Warning, "Triplets without a printed 3 were read as triplets: the bar only adds up that way.", guessed });
             }
             for (int k = first; k < end; ++k) settledBars.insert ({ k, r });
         }
