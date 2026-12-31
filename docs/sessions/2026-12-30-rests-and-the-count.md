@@ -82,3 +82,16 @@ Still open: ties drawn as tall as slurs, or cut by the end of a line; accidental
 ![Before and after](../cut-ties-before-after.png)
 
 Still open: ties between notes spelled differently; accidentals that push chords aside; clefs before crossing hands.
+
+## 2026-12-31: ties between two spellings of a sound (0030)
+
+- They were counted first: 63 in 110,752 ties. The note in 0029 made them sound like more.
+- All 109 curves between two such notes were measured. Untouched ties and slurs never overlap in how near they stand to their notes.
+- A tie into a shared head first went to the wrong voice; given to both, the rule of 0028 settles it.
+- The new redrawing test was wrong at first: it asked for the halves of ties cut by a line's end to be drawn whole. It now says which curves are whole.
+- The picture showed Compare drawing a lone whole note's tie always above; put right.
+- 112 tests pass, three of them new. The 200 small pieces, hairpins and dynamics did not change.
+
+![Before and after](../two-spellings-before-after.png)
+
+Still open: accidentals that push chords aside; clefs before crossing hands.

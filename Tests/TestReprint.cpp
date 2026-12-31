@@ -94,6 +94,26 @@ TEST ("Redrawn: where two voices share a note, each tie is on the side it is pri
     }
 }
 
+TEST ("Redrawn: a tie between two spellings of a sound goes from the one note to the other")
+{
+    // Nine curves are printed. Five are whole on their line (ties in bars 1, 5 and 8, slurs in 2 and 5); the
+    // other four are the halves of two ties cut by a line's end, at x 552.8, which are redrawn short.
+    int whole = 0;
+    const auto pdf = readPdf (fixture ("ms_two_spellings.pdf"));
+    const auto again = reprint (convertPdf (fixture ("ms_two_spellings.pdf")).read.score, 0);
+    CHECK_EQ (pdf.pages[0].curves.size(), again.curves.size());
+    for (const auto& printed : pdf.pages[0].curves)
+        if (printed.right.x - printed.left.x > 25 && printed.right.x < 540)
+        {
+            ++whole;
+            int found = 0;
+            const bool up = (printed.left.y + printed.right.y) * 0.5 > printed.box.cy();
+            for (const auto& r : again.curves) found += std::abs (r.x0 - printed.left.x) < 12 && std::abs (r.x1 - printed.right.x) < 12 && (r.bow < 0) == up;
+            CHECK_EQ (found, 1);
+        }
+    CHECK_EQ (whole, 5);
+}
+
 TEST ("A note read a step too high is redrawn a step too high")
 {
     auto c = convertPdf (fixture ("ms_piano_things.pdf"));

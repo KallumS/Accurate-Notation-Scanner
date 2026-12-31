@@ -1,4 +1,5 @@
 #include "Reprint.h"
+#include "Midi.h"
 
 #include <algorithm>
 #include <cmath>
@@ -368,9 +369,9 @@ private:
                 const auto& [l, n] = notes[i];
                 const double y = st.y (l);
                 const bool above = e->stem == 0 ? (notes.size() > 1 ? i * 2 < notes.size() : ! severalVoices || e->voice == 1) : e->stem < 0;
-                // Between two voices a tie is on its own voice's side (0028).
+                // Between two voices a tie is on its own voice's side (0028); a whole note alone has it where its stem would leave room.
                 if (n->tieStart || n->tieStop)
-                    tied.push_back ({ e, n, barStart + e->offset, barStart + e->offset + e->duration, st, y, pl.page, e->stem == 0 ? above : notes.size() > 1 ? i * 2 < notes.size() : severalVoices ? e->stem > 0 : above });
+                    tied.push_back ({ e, n, barStart + e->offset, barStart + e->offset + e->duration, st, y, pl.page, e->stem == 0 ? (notes.size() > 1 || severalVoices ? above : l >= 4) : notes.size() > 1 ? i * 2 < notes.size() : severalVoices ? e->stem > 0 : above });
                 if (! here) continue;
                 symbol (headName (*n, e->type), n->box.x0, y, size);
                 for (int ledger = 10; ledger <= l; ledger += 2) line (n->box.x0 - 0.35 * sp, st.y (ledger), n->box.x1 + 0.35 * sp, st.y (ledger), 0.13 * sp);
@@ -602,6 +603,9 @@ private:
             const Placed* z = nullptr;
             for (size_t i = 0; i < tied.size() && z == nullptr; ++i)
                 if (! met[i] && tied[i].n->tieStop && tied[i].at == a.end && diatonic (tied[i].n->pitch) == diatonic (a.n->pitch) && tied[i].n->pitch.alter == a.n->pitch.alter)
+                { z = &tied[i]; met[i] = true; }
+            for (size_t i = 0; i < tied.size() && z == nullptr; ++i)   // or the same sound, spelled another way (0030)
+                if (! met[i] && tied[i].n->tieStop && tied[i].at == a.end && midiPitch (tied[i].n->pitch) == midiPitch (a.n->pitch))
                 { z = &tied[i]; met[i] = true; }
             if (z != nullptr && z->page == a.page && std::abs (z->st.box.y0 - a.st.box.y0) < 0.5)
             {

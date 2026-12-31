@@ -1,3 +1,4 @@
+#include "Midi.h"
 #include "Reader.h"
 
 #include "Instruments.h"
@@ -325,6 +326,7 @@ public:
     std::vector<int> headItem;           // per head: its item (first)
     std::vector<bool> glyphUsed;
     std::vector<TieLink> ties;
+    std::map<size_t, int> slurCurves;     // the curves read as slurs, and each one's number
     std::set<int> eitherCurve;            // heads joined by a curve whose place says tie and height slur, or the reverse
     int slurCounter = 0;
 
@@ -1576,6 +1578,7 @@ void PageReader::findSlurs (const std::set<int>& tieCurves)
         if (a < 0 && b < 0) continue;
         if (a == b) continue;
         const int number = ++slurCounter;
+        slurCurves[c] = number;
         if (a >= 0) items[static_cast<size_t> (a)].slurs.push_back ({ number, true });
         if (b >= 0) items[static_cast<size_t> (b)].slurs.push_back ({ number, false });
     }
@@ -3323,6 +3326,53 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             na->tieStart = false;
             nb->tieStop = false;
         }   // the next system goes on from the last clef
+
+        // A tie may join two spellings of one sound, a step apart on the staff: A flat to G sharp.
+        // It stands as near its notes as any tie, 0.4 or 0.75 spaces; slurs keep 0.9 or more (0030).
+        for (const auto& [c, number] : slurCurves)
+        {
+            const auto& cv = page.curves[c];
+            const double sp = staff.space;
+            const bool bowsUp = (cv.left.y + cv.right.y) * 0.5 > cv.box.cy();
+            const int side = bowsUp ? 1 : 2;
+            auto fit = [&] (const Head& h, double y) { return std::abs (h.y - y) / sp + ((h.y > y) == bowsUp ? 0.0 : 1.0); };
+            auto noteOf = [&] (size_t h) {
+                for (auto& n : items[static_cast<size_t> (headItem[h])].notes) if (n.line == heads[h].line) return &n;
+                return static_cast<Note*> (nullptr);
+            };
+            double bestFit = 1e9;
+            Note* from = nullptr; Note* to = nullptr;
+            size_t headFrom = 0, headTo = 0;
+            for (size_t a = 0; a < heads.size(); ++a)
+            {
+                const auto& A = heads[a];
+                if (A.staff != si || A.small || headItem[a] < 0 || fit (A, cv.left.y) > 0.87 || cv.left.x < A.x0 - 0.2 * sp || cv.left.x > A.x1 + 1.6 * sp) continue;
+                for (size_t b = 0; b < heads.size(); ++b)
+                {
+                    const auto& B = heads[b];
+                    if (B.staff != si || B.small || headItem[b] < 0 || std::abs (B.line - A.line) != 1 || B.x0 <= A.x1 || fit (B, cv.right.y) > 0.87
+                        || cv.right.x < B.x0 - 1.6 * sp || cv.right.x > B.x1 + 0.2 * sp || ! nextTo (static_cast<int> (a), static_cast<int> (b))) continue;
+                    Note* na = noteOf (a); Note* nb = noteOf (b);
+                    if (na == nullptr || nb == nullptr || na->tieStart || nb->tieStop || midiPitch (na->pitch) != midiPitch (nb->pitch)) continue;
+                    const double cost = fit (A, cv.left.y) + fit (B, cv.right.y);
+                    if (cost >= bestFit) continue;
+                    bestFit = cost; from = na; to = nb; headFrom = a; headTo = b;
+                }
+            }
+            if (from == nullptr) continue;
+            // A head two voices share is a note of each: its side then says whose tie it is (0028).
+            const int barFrom = items[static_cast<size_t> (headItem[headFrom])].bar;
+            for (auto& it : items)
+            {
+                auto holds = [&] (size_t h) { return std::find (it.heads.begin(), it.heads.end(), static_cast<int> (h)) != it.heads.end(); };
+                if (holds (headFrom)) for (auto& n : it.notes) if (n.line == heads[headFrom].line) { n.tieStart = n.tieStartDrawn = true; n.tieStartSides |= side; }
+                if (holds (headTo)) for (auto& n : it.notes) if (n.line == heads[headTo].line) { n.tieStop = n.tieStopDrawn = true; n.tieStopSides |= side; }
+                it.slurs.erase (std::remove_if (it.slurs.begin(), it.slurs.end(), [&, n = number] (const auto& sl) { return sl.first == n; }), it.slurs.end());
+            }
+            // The step between the notes adds 0.43 spaces to a tie's height.
+            if (cv.box.height() / sp - std::min (0.57 + 0.155 * (cv.box.width() / sp - 3.0), 1.41) - 0.43 > 0.3 && barFrom >= 0 && barFrom < static_cast<int> (bars.size()))
+                bars[static_cast<size_t> (barFrom)].problems.push_back ({ Issue::Warning, "The curve between these two notes, one sound spelled two ways, is placed as a tie and drawn as high as a slur; check which it is.", { from->box, to->box } });
+        }
 
         // ties leaving this system
         st.openTies.clear();

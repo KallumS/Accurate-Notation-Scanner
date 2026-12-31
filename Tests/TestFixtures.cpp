@@ -187,6 +187,14 @@ TEST ("MuseScore: a curve placed as a tie and as high as a slur, or the reverse,
     CHECK ((marked == std::set<int> { 1, 2, 3 }));
 }
 TEST ("MuseScore: ties cut by a line's end before a new key and time, and ties moved at one end") { checkFixture ("ms_cut_ties"); }
+TEST ("MuseScore: ties from one spelling of a sound to the other, and slurs between two such notes") { checkFixture ("ms_two_spellings"); }
+TEST ("Ties between two spellings sound as one note, and nothing is marked")
+{
+    // 22 notes printed, five ties (tools/layoutscore.py): 17 are struck.
+    const auto c = convertPdf (fixture ("ms_two_spellings.pdf"));
+    CHECK (c.read.issues.empty());
+    CHECK_EQ (perform (c.read.score).notes.size(), size_t (17));
+}
 TEST ("Curves the page cannot tell are marked: one tilted, one level and flattened")
 {
     // Bars 1 and 3 hold one such curve each; bars 2 and 4 have none (tools/layoutscore.py).

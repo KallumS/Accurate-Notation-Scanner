@@ -36,6 +36,8 @@ ms_shared_ties   one head for two voices, tied in the upper voice (1), the lower
 ms_cut_ties      ties cut by the end of a line that prints the next time after its last barline (2), or key and time (5), and a
                  slur cut there (8); ties moved so that one end is over the middle of its note (1, 4) or stops short (7)
 ms_unsure_curves slurs moved so that nothing tells them from ties: one tilted (1), one level and flattened (3)
+ms_two_spellings  ties from one spelling of a sound to the other (1, 3-4, 5, 8-9), over a line's end (6-7), and
+                 slurs between two such notes (2, 5)
 """
 import os
 import sys
@@ -435,6 +437,20 @@ unsure = [
     notes("G4 F4", "half"),
 ]
 out["ms_unsure_curves"] = score([part([1], "Voice", "G")], [staff(1, unsure, 0, "Unsure", ())])
+
+# --- one sound spelled two ways, a step apart on the staff
+spelt = [
+    over("Ab4", "half", 2, "tie") + back("G#4", "half", 2, "tie"),
+    over("Ab4", "half", 2, "slur") + back("G#4", "half", 2, "slur"),
+    notes("C5 B4") + over("D#5", "half", 2, "tie"),
+    back("Eb5", "half", 2, "tie") + notes("D5 C5"),
+    over("C#5", "quarter", 1, "tie") + back("Db5", "quarter", 1, "tie") + over("F#4", "quarter", 1, "slur") + back("Gb4", "quarter", 1, "slur"),
+    notes("C5 A4") + over("Bb4", "half", 2, "tie"),
+    back("A#4", "half", 2, "tie") + notes("B4 C5"),
+    over("Gb4", "whole", 4, "tie"),
+    back("F#4", "whole", 4, "tie"),
+]
+out["ms_two_spellings"] = score([part([1], "Voice", "G")], [staff(1, spelt, 0, "Two spellings", (3, 6))])
 
 if __name__ == "__main__":
     for name, text in out.items():

@@ -34,3 +34,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0027](0027-voices-that-come-and-go.md) | A voice may begin or stop inside a bar; the reading with the fewest breaks is used | Accepted |
 | [0028](0028-whose-tie-it-is.md) | Where two voices share a note, the curve's side says whose tie it is | Accepted |
 | [0029](0029-ties-moved-or-cut.md) | Ties cut at the last barline, and curves moved by hand | Accepted |
+| [0030](0030-one-sound-two-spellings.md) | A tie may join two spellings of one sound | Accepted |

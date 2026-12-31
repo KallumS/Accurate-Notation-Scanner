@@ -110,7 +110,7 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
 ## Where things stand (2026-11-09)
 
 - 2,506 test pieces, 3.79 million notes: 94.0% read exactly (docs/ACCURACY.md).
-  (November; see below for now.) Biggest remaining silent errors: ties (0029 says which are left), notes missing or added where voices cross staves.
+  (November; see below for now.) Biggest remaining silent errors: ties, notes missing or added where voices cross staves.
 - Mutopia (LilyPond sources, MIDI truth), whole archive: 1,473 pieces,
   1.35M notes, 76.7% right pitch in sequence, median piece 97.5%
   (docs/ACCURACY.md). Weakest: big orchestral scores (57%). Not read yet:
@@ -129,7 +129,7 @@ ANS_DEBUG_BARS=1  build-core/notation-scan x.pdf --stdout -q    # where each bar
 - Instruments from part names, transposition from key signatures (0013):
   96/96 parts right on `tools/transposingscore.py` engravings.
 - The worst songs (0020), ordinary mistakes (0021, ties 0022, rests 0023) and a mended count (0024),
-  2026-12-30: all four collections 98.47% of notes right, 0.59% of bars wrong with no mark (0025: bars that alternate between two times; 0026: 12/8 and C together; 0027: piano in three and four voices; 0028: ties on shared notes; 0029: ties cut by a line's end or moved). `tools/layoutscore.py` makes the test scores.
+  2026-12-30: all four collections 98.47% of notes right, 0.58% of bars wrong with no mark (0025: bars that alternate between two times; 0026: 12/8 and C together; 0027: piano in three and four voices; 0028: ties on shared notes; 0029: ties cut by a line's end or moved; 0030: ties between two spellings). `tools/layoutscore.py` makes the test scores.
 - An outside review (2026-12-29, docs/sessions): the November figures for marked bars, further
   down in docs/ACCURACY.md, are the old generous count.
 - The CI builds the Mac app again (passed on main, 2026-12-31), as well as the Linux jobs.

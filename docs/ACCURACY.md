@@ -8,23 +8,24 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,349 | 89.68% → **97.53%** | 97.72% | 5.68% → **1.22%** | 5.39% |
-| OpenScore String Quartets | 132 | 91.92% → **99.07%** | 99.11% | 9.38% → **0.26%** | 2.21% |
+| OpenScore Lieder | 1,349 | 89.68% → **97.53%** | 97.73% | 5.68% → **1.22%** | 5.39% |
+| OpenScore String Quartets | 132 | 91.92% → **99.08%** | 99.11% | 9.38% → **0.25%** | 2.21% |
 | Mozart piano sonatas | 58 | 96.56% → **99.13%** | 99.11% | 1.53% → **0.62%** | 7.88% |
 | Beethoven quartets | 70 | 97.34% → **99.82%** | 99.82% | 3.73% → **0.13%** | 2.29% |
-| **All four** (3.46 million notes) | 1,609 | 91.55% → **98.47%** | | 7.34% → **0.59%** | |
+| **All four** (3.46 million notes) | 1,609 | 91.55% → **98.47%** | | 7.34% → **0.58%** | |
 
 - **The count was mended (0024), so these figures replace earlier ones and are not to be set
   beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
   96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,530 unmarked bars,
   is the reader's work on rests (0023), but for a few bars from 0025 and 0026.
-- **The latest step is ties cut by the end of a line, and curves moved by hand (0029):** bars wrong only in a tie
+- **The latest step is ties between two spellings of a sound, A flat to G sharp (0030):** all unmarked wrong bars, 4,029 → 3,980.
+- **Before it, ties cut by the end of a line, and curves moved by hand (0029):** bars wrong only in a tie
   and not marked, 759 → 600; all unmarked wrong bars, 4,194 → 4,029.
-- **Before it, ties on a note that two voices share (0028):** bars wrong only there and not marked, 191 → 79;
+- **Before that, ties on a note that two voices share (0028):** bars wrong only there and not marked, 191 → 79;
   all unmarked wrong bars, 4,314 → 4,194.
 - **Before that, piano music in three and four voices (0027):** 96.75% → 98.45%. Staves with three voices:
   72% → 26% of their bars wrong; four voices: 93% → 46%. Much of what is left there is marked.
-- **"Passed every check" is not proof:** 244 scores did, and 200 of them were exact.
+- **"Passed every check" is not proof:** 244 scores did, and 201 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
   differently from the original. In those 71, notes right went from 72.8% to 94.3%, and unmarked
   wrong bars from 5,120 to 904: still 31% of all the songs' unmarked wrong bars.
