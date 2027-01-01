@@ -151,3 +151,16 @@ print); playback where parts count in different times at once.
 ![Before and after](../whose-rests-before-after.png)
 
 Still open: ties (the largest group), notes on wrong beats, wrong notes; playback where parts count in different times at once.
+
+## 2027-01-01: wrong notes (0035)
+
+- The 223 unmarked bars with a wrong note were sorted by how far off the note was. That alone separated octave lines, notes moved by hand and clefs.
+- The largest cause was a rule of 0016: a line between two staves went to the nearer one. Over a piano that is often the singer's.
+  The collections show no line between two staves that is the upper one's.
+- A note's head is either on its place to the thousandth or was moved by hand. Printing every head's distance showed it at once.
+- Found on the way: an impossible clef in the MusicXML made three songs unreadable to other programs.
+- 128 tests pass, three of them new. The 200 small pieces, hairpins and dynamics did not change.
+
+![Before and after](../octave-lines-before-after.png)
+
+Still open: accidentals (617 unmarked bars), notes missing (561), ties (394), beats (232), rests (213); playback where parts count in different times at once.

@@ -300,6 +300,7 @@ struct StaffState
     std::vector<OpenTie> openTies;
     std::vector<OpenTie> openSlurTies;
     int openOctaves = 0;           // an 8va line running on from the system before
+    bool lostOctaves = false;      // ... or a sign there whose line could not be followed
 };
 
 // ===========================================================================
@@ -2546,6 +2547,21 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
     }
     std::sort (signs.begin(), signs.end(), [] (const Sign& a, const Sign& b) { return a.box.x0 < b.box.x0; });
 
+    // After a sign whose line could not be followed: a dashed line that is here
+    // from the beginning of this one may be the rest of it.
+    bool lost = false;
+    if (st.lostOctaves && ! bars.empty())
+        for (const auto& s : page.segments)
+        {
+            const double y = (s.a.y + s.b.y) * 0.5;
+            if (! s.dashed || ! s.horizontal() || s.length() < 4 * sp || s.minX() > bars.front().box.x0 + 12 * sp || s.maxX() < bars.front().box.x0 + 4 * sp) continue;
+            if (y < staff.top() - 12 * sp || y > staff.bottom() + 12 * sp || (y > staff.top() && y < staff.bottom())) continue;
+            for (auto& b : bars)
+                if (b.box.x0 < s.maxX())
+                    b.problems.push_back ({ Issue::Error, "An octave line that could not be followed may run on here, so notes may be an octave off." });
+            lost = lost || s.maxX() > bars.back().box.x1 - 2.5 * sp;
+        }
+
     bool continued = false;
     int leftOpen = 0;
     double lastEnd = -1e9;
@@ -2591,6 +2607,23 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
                 owner = other;
             }
         }
+        // Between two staves, with neither a hook (it comes on a later line) nor
+        // a sign that says so: it is for the staff under it. Over a piano or its
+        // like, under a single staff, that is sure; elsewhere both are told (0035).
+        if (says == 0)
+            for (size_t i = 0; i + 1 < sys.staves.size(); ++i)
+            {
+                const auto& upper = layout.staves[static_cast<size_t> (sys.staves[i])];
+                const auto& lower = layout.staves[static_cast<size_t> (sys.staves[i + 1])];
+                if (y < upper.middle() || y > lower.middle()) continue;
+                owner = sys.staves[i + 1];
+                auto stavesOf = [&] (size_t at) { return std::count (sys.partOfStaff.begin(), sys.partOfStaff.end(), sys.partOfStaff[at]); };
+                if (stavesOf (i) == 1 && stavesOf (i + 1) > 1) break;
+                if (si == sys.staves[i] || si == owner)
+                    for (auto& b : bars)
+                        if (b.box.x1 > x && b.box.x0 < (line != nullptr ? line->maxX() : sign.box.x1))
+                            b.problems.push_back ({ Issue::Warning, "The octave line between these two staves does not show which it is for; it was read for the lower one. Check it.", { sign.box } });
+            }
         if (owner != si) continue;
 
         const int from = barOf (x);
@@ -2598,22 +2631,12 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
         const int up = y < staff.middle() ? 1 : -1;
         const bool toTheEnd = line != nullptr && hook == 0 && line->maxX() > bars.back().box.x1 - 2.5 * sp;
         const bool sidesAgree = sign.side == 0 || sign.side == up;
-        // Without a hook or a sign that says so, a line between two staves could be either's.
-        bool between = false;
-        if (says == 0)
-            for (int other : sys.staves)
-            {
-                const auto& o = layout.staves[static_cast<size_t> (other)];
-                if (other == si) continue;
-                const double mine = up > 0 ? staff.top() - y : y - staff.bottom(), theirs = up > 0 ? y - o.bottom() : o.top() - y;
-                between = between || (theirs > 0 && theirs < 2 * mine);
-            }
-
-        if (line == nullptr || (hook == 0 && ! toTheEnd) || ! sidesAgree || between || sign.box.x0 < lastEnd)
+        if (line == nullptr || (hook == 0 && ! toTheEnd) || ! sidesAgree || sign.box.x0 < lastEnd)
         {
             for (size_t b = static_cast<size_t> (from); b < bars.size(); ++b)
                 if (line == nullptr || bars[b].box.x0 < line->maxX())
                     bars[b].problems.push_back ({ Issue::Error, "An octave line (8va or similar) here could not be followed, so notes under it may be an octave off." });
+            lost = lost || line == nullptr;
             continue;
         }
 
@@ -2635,6 +2658,18 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
                 const Fraction end = e.offset + e.duration;
                 if (last.bar < static_cast<int> (b) || end > last.at) last = { static_cast<int> (b), end };
             }
+            // A line under two voices is often for the low one alone, and nothing
+            // printed says which is meant (0035).
+            if (up < 0)
+            {
+                std::vector<Box> both;
+                const auto& es = bars[b].events;
+                auto under = [&] (const auto& e) { return e.x >= x0 && e.x <= x1 && ! e.rest && ! e.grace; };
+                for (const auto& e : es)
+                    if (under (e) && std::any_of (es.begin(), es.end(), [&] (const auto& f) { return &e != &f && under (f) && e.offset < f.offset + f.duration && f.offset < e.offset + e.duration; }))
+                        both.push_back (e.box);
+                if (! both.empty()) bars[b].problems.push_back ({ Issue::Warning, "The octave line is under two voices; all of it was read an octave lower, but it may be for the low voice alone. Check it.", both });
+            }
             if (! unsure.empty()) bars[b].problems.push_back ({ Issue::Warning, "An octave line ends right at a note; check whether it is under the line.", unsure });
         }
         if (first.bar < 0) continue;
@@ -2652,6 +2687,7 @@ void PageReader::readOctaveLines (const System& sys, int k, const std::function<
     if (st.openOctaves != 0 && ! continued && ! bars.empty())
         bars.front().problems.push_back ({ Issue::Error, "An octave line runs on from the line before, but its sign is not repeated here; notes here may be an octave off." });
     st.openOctaves = leftOpen;
+    st.lostOctaves = lost;
 }
 
 // Per staff of the system, how far down the words sung to it reach; 0 for a
@@ -2982,7 +3018,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
         }
 
         // --- clefs, by position
-        struct ClefAt { double x; Clef clef; };
+        struct ClefAt { double x; Clef clef; Box box; };
         std::vector<ClefAt> clefs;
         for (size_t i = 0; i < page.glyphs.size(); ++i)
         {
@@ -3011,10 +3047,32 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 if (t.box.y0 >= g.box.y1 - 0.7 * sp && t.box.y0 <= g.box.y1 + 1.5 * sp) c.octave = -by;
                 else if (t.box.y1 <= g.box.y0 + 0.7 * sp && t.box.y1 >= g.box.y0 - 1.5 * sp) c.octave = by;
             }
-            clefs.push_back ({ g.box.x0, c });
+            clefs.push_back ({ g.box.x0, c, g.box });
             glyphUsed[i] = true;
         }
         std::sort (clefs.begin(), clefs.end(), [] (const ClefAt& a, const ClefAt& b) { return a.x < b.x; });
+        // A clef on a line no such clef stands on is not this staff's: it is printed
+        // under it (or over it) for a second voice's low notes, beside the staff's own.
+        for (size_t c = 0; c < clefs.size();)
+        {
+            const auto& clef = clefs[c].clef;
+            if (! ((clef.sign == ClefSign::F && clef.line < 3) || (clef.sign == ClefSign::G && (clef.line < 1 || clef.line > 2)))) { ++c; continue; }
+            for (auto& b : bars)   // the bar it stands in, and the one it may stand before
+                if (b.box.x1 > clefs[c].x && b.box.x0 < clefs[c].x + 6 * sp)
+                    b.problems.push_back ({ Issue::Warning, "A second clef is printed off the staff, for some of the notes here only; all were read by the staff's own clef. Check the lowest and highest ones.", { clefs[c].box } });
+            clefs.erase (clefs.begin() + static_cast<std::ptrdiff_t> (c));
+        }
+        // A clef printed in the same place as a note, over or under it, comes
+        // after that note: one for it would stand before it.
+        for (auto& ca : clefs)
+            for (const auto& h : heads)
+            {
+                if (h.staff != si || h.small || h.x0 < ca.x - 0.01 || h.x0 > ca.x + 1.0 * sp) continue;
+                const int b = barOf (ca.x);
+                if (b >= 0) bars[static_cast<size_t> (b)].problems.push_back ({ Issue::Warning, "A clef and a note are printed in the same place; the note was read by the clef before. Check it.", { page.glyphs[static_cast<size_t> (h.glyph)].box } });
+                ca.x = h.x1;
+                break;
+            }
         bool openingClef = ! clefs.empty() && clefs.front().x < (ranges.empty() ? sys.x1 : ranges.front().x0 + 4 * sp);
         if (! openingClef && ! st.clefKnown)
             bars.empty() ? void() : bars[0].problems.push_back ({ Issue::Warning, "No clef at the start of the staff; read as a treble clef." });
@@ -3454,8 +3512,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         if (tiedIn && alter != alterWithoutTie)
                             bar.problems.push_back ({ Issue::Warning, "A tie carries an accidental into this bar. If the curve is a slur rather than a tie, the note is a semitone different; check it.", { n.box } });
                     }
-                    if (std::abs (hd.step - hd.line) > 0.3)
-                        bar.problems.push_back ({ Issue::Warning, "A notehead sits between a line and a space.", { n.box } });
+                    // Engravers place heads on the staff to the thousandth; one that is
+                    // off was moved by hand, and may sound as the next note (0035).
+                    if (std::abs (hd.step - hd.line) > (hd.small ? 0.3 : 0.06))
+                        bar.problems.push_back ({ Issue::Warning, "This notehead does not sit exactly on a line or a space, so it was moved by hand and may stand for the note beside it; check it.", { n.box } });
                     it.notes.push_back (n);
                 }
                 if (it.stem < 0 && (heads[static_cast<size_t> (it.heads.front())].kind == HeadKind::Black || heads[static_cast<size_t> (it.heads.front())].kind == HeadKind::Half))
@@ -5257,7 +5317,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 flat[k] = flat[by];
                 flat[k].openTies.clear();
                 flat[k].openSlurTies.clear();
-                flat[k].openOctaves = 0;
+                { flat[k].openOctaves = 0; flat[k].lostOctaves = false; }
             }
             // Dotted barlines that only divide a bar (15/8 as 6/8 and 9/8): read
             // the system once with them to see, and then without those.

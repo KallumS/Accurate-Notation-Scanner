@@ -1,7 +1,7 @@
 # 0016 - Octave lines are followed, or marked
 
 - **Date:** 2026-12-29
-- **Status:** Accepted
+- **Status:** Accepted; a line between two staves is now the lower one's (0035)
 
 ## Context
 

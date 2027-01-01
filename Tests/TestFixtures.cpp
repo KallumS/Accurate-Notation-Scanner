@@ -242,6 +242,26 @@ TEST ("Only the bar shorter than its time signature is marked, and only where it
     CHECK (! c.read.issues.empty());
     for (const auto& i : c.read.issues) { CHECK_EQ (i.measureIndex, 6); CHECK_EQ (i.part, 1); }
 }
+TEST ("MuseScore: an octave line between the voice and the piano is the piano's") { checkFixture ("ms_octave_between"); }
+TEST ("An octave line over a piano, under the voice, is sure: nothing is marked")
+{
+    // It ends with a hook on the next line of music (tools/layoutscore.py).
+    CHECK (convertPdf (fixture ("ms_octave_between.pdf")).read.issues.empty());
+}
+TEST ("A clef in a note's place, a note moved by hand and an octave line under two voices are each marked")
+{
+    // Made so in tools/layoutscore.py: bar 1 of the right hand, bars 2 and 3 of the left; bar 4 is plain.
+    const auto c = convertPdf (fixture ("ms_unsure_places.pdf"));
+    CHECK_EQ (c.read.issues.size(), size_t (3));
+    for (const auto& i : c.read.issues) CHECK (i.measureIndex >= 0 && i.measureIndex <= 2);
+    // E4 stands under the new bass clef and is still the treble clef's (MuseScore's own MusicXML).
+    const auto& first = c.read.score.parts.at (0).measures.at (0);
+    int e4 = 0;
+    for (const auto& e : first.events)
+        for (const auto& n : e.notes)
+            if (n.pitch.step == 2 && n.pitch.octave == 4) ++e4;
+    CHECK_EQ (e4, 1);
+}
 TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
 TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
 {

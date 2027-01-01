@@ -49,6 +49,9 @@ ms_group_numbers a 3 with no bracket over quarters (1) and over eighths with fla
 ms_whose_rests   a rest in the middle between two staves, its voice stopping early (1); a half rest under a bracketed triplet
                  (2); a rest of three bars while the piano is not shown (3-5); a bar of two beats in 4/4, where the
                  voice only rests (7), which must be marked
+ms_octave_between  an octave line between the voice and the piano, nearer the voice, that ends on the next line (2-4): the piano's
+ms_unsure_places a clef in a note's place (1), a note moved a little off its line or space (2), an octave line under two voices (3);
+                 each must be marked
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -587,6 +590,29 @@ rests_deep = [notes("C3") + beat("G2", "eighth") + rest("eighth") + notes("C3 G2
 out["ms_whose_rests"] = score([part([1], "Voice", "G", HIDE), part([2, 3], "Piano", "GF", HIDE, brace=2)],
                               [lasting(staff(k, b, 0, "Whose rests", (2, 6)), 7, 2) for k, b in enumerate((rests_sung, rests_high, rests_deep), 1)],
                               "<createMultiMeasureRests>1</createMultiMeasureRests><hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>", space=SMALL)
+
+# --- octave lines between two staves, clefs in a note's place, notes moved by hand
+def octave(sort, bars, y=0.0):   # a line over (or under) so many bars, its first piece y spaces lower
+    moved = f'<Segment><subtype>1</subtype><offset x="0" y="{y}"/><off2 x="0" y="0"/></Segment>' if y else ""
+    return f'<Spanner type="Ottava"><Ottava><subtype>{sort}</subtype>{moved}</Ottava><next><location><measures>{bars}</measures></location></next></Spanner>'
+
+
+def octave_end(bars): return f'<Spanner type="Ottava"><prev><location><measures>-{bars}</measures></location></prev></Spanner>'
+def clef_change(c): return f"<Clef><concertClefType>{c}</concertClefType><transposingClefType>{c}</transposingClefType></Clef>"
+def put(p, typ, x, y): return chord(p, typ).replace("<Chord>", f'<Chord><offset x="{x}" y="{y}"/>')
+
+
+lines_sung = [notes("G4 A4 G4 E4"), REST, REST, notes("F4 A4 G4 F4"), notes("E4 G4 E4 D4"), notes("G4 E4 D4 C4")]
+lines_high = [notes("E5 D5 C5 G4"), octave("8va", 3, -4.5) + notes("E6 G6 C7 G6"), notes("D6 F6 B6 F6"), notes("E6 D6 C6 B5"),
+              octave_end(3) + notes("C5 E5 G5 E5"), notes("E5 D5 C5 C5")]
+lines_deep = [notes("C3 G2", "half"), notes("C3 E3", "half"), notes("G2 G3", "half"), notes("C3 C3", "half"),
+              notes("C3 E3", "half"), notes("G2 C3", "half")]
+out["ms_octave_between"] = score([part([1], "Voice", "G"), part([2, 3], "Piano", "GF", brace=2)],
+                                 [staff(1, lines_sung, 0, "Octave line", (3,)), staff(2, lines_high, 0), staff(3, lines_deep, 0)])
+placed_high = [notes("D4 E4", "16th") + clef_change("F") + notes("B3 G3 B3 G3 B3 A3 G3", "eighth"), clef_change("G") + notes("E5 G5 C5 G4"), notes("D5 F5 B4 F4"), notes("E5 D5 C5 B4")]
+placed_deep = [notes("C3 G2 C3") + clef_change("G") + rest("quarter"), put("C4", "quarter", 0, -0.4) + notes("E4 G4 C4"),
+               clef_change("F") + octave("8vb", 1) + two(notes("C3 G2", "half"), notes("C2", "whole")), octave_end(1) + notes("C3 G2", "half")]
+out["ms_unsure_places"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, placed_high, 0, "Unsure places"), staff(2, placed_deep, 0)])
 
 if __name__ == "__main__":
     for name, text in out.items():
