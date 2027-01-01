@@ -38,3 +38,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0031](0031-small-notes-with-time.md) | Small notes that are not grace notes | Accepted |
 | [0032](0032-ties-in-chords-and-at-grace-notes.md) | Ties in chords, past other voices, at grace notes and far from their notes | Accepted |
 | [0033](0033-whose-number-it-is.md) | Numbers of triplets and their like, and the time in the engraver's file | Accepted |
+| [0034](0034-whose-rest-and-how-long.md) | Rests in the middle between two staves, in short bars, and of staves not shown | Accepted |

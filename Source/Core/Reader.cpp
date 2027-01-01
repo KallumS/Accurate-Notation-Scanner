@@ -2121,6 +2121,7 @@ void PageReader::restsBetweenStaves (const System& sys, const std::vector<TimeSi
             if (std::getenv ("ANS_DEBUG_ITEMS") != nullptr)
                 std::fprintf (stderr, "BETWEEN page %d staff %d bar %d length %s rests %zu fills %d %d\n", page.number + 1, above, r + 1, length.str().c_str(), between.size(), fills (0), fills (1));
             if (fills (0) && fills (1)) continue;
+            bool settled = false;
             for (int choice = 1; choice < (1 << between.size()); ++choice)
             {
                 auto turn = [&] {
@@ -2135,8 +2136,26 @@ void PageReader::restsBetweenStaves (const System& sys, const std::vector<TimeSi
                     }
                 };
                 turn();
-                if (fills (0) && fills (1)) break;
+                settled = fills (0) && fills (1);
+                if (settled) break;
                 turn();
+            }
+            // One staff adds up only without the rest, and the other does not add up as it
+            // is: the rest is the other's, whatever else is missing there. Only for a rest near
+            // the middle of the gap: one close to a staff is that staff's, or its voice comes
+            // over from the other, and the sums agree by chance as often as not (0034).
+            const double top = layout.staves[static_cast<size_t> (above)].bottom(), gap = layout.staves[static_cast<size_t> (below)].top() - top;
+            for (size_t j = 0; j < between.size() && ! settled; ++j)
+            {
+                auto& it = items[static_cast<size_t> (between[j])];
+                const int from = it.staff == below;
+                const double where = ((it.y0 + it.y1) * 0.5 - top) / gap;
+                if (it.type < 1 || where < 0.35 || where > 0.65 || fills (from) || fills (1 - from)) continue;
+                const auto place = std::find (in[from].begin(), in[from].end(), between[j]);
+                in[from].erase (place);
+                if (! fills (from)) { in[from].push_back (between[j]); continue; }
+                in[1 - from].push_back (between[j]);
+                it.staff = from == 1 ? above : below;
             }
         }
     }
@@ -3581,32 +3600,66 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             std::vector<int> group;
             if (bracket && x0 < 1e8 && x1 > -1e8)
             {
-                for (size_t i = 0; i < items.size(); ++i)
-                    if (items[i].staff == m.staff && items[i].x >= x0 - 0.8 * sp && items[i].x1 <= x1 + 0.8 * sp && ! items[i].small)
-                        group.push_back (static_cast<int> (i));
+                auto under = [&] (int on) {
+                    std::vector<int> group;
+                    for (size_t i = 0; i < items.size(); ++i)
+                        if (items[i].staff == on && items[i].x >= x0 - 0.8 * sp && items[i].x1 <= x1 + 0.8 * sp && ! items[i].small)
+                            group.push_back (static_cast<int> (i));
 
-                // Two voices under one bracket: it is the voice's on its side,
-                // when the other, as written, takes the time those notes are squeezed into.
-                const bool above = m.cy < staff.middle();
-                std::vector<int> mine, theirs;
-                bool two = false;
-                for (int a : group)
-                {
-                    const auto& A = items[static_cast<size_t> (a)];
-                    bool upper = A.dir == 1;
-                    if (A.dir == 0) upper = (A.y0 + A.y1) * 0.5 < staff.middle() + 0.5 * sp;
-                    (upper == above ? mine : theirs).push_back (a);
-                    for (int b : group)
+                    // Two voices under one bracket: it is the voice's on its side,
+                    // when the other, as written, takes the time those notes are squeezed into.
+                    const bool above = m.cy < layout.staves[static_cast<size_t> (on)].middle();
+                    std::vector<int> mine, theirs;
+                    bool two = false;
+                    for (int a : group)
                     {
-                        const auto& B = items[static_cast<size_t> (b)];
-                        two = two || (a != b && std::abs (A.x - B.x) < 0.7 * sp && (A.dir * B.dir == -1 || A.rest || B.rest));
+                        const auto& A = items[static_cast<size_t> (a)];
+                        bool upper = A.dir == 1;
+                        if (A.dir == 0) upper = (A.y0 + A.y1) * 0.5 < layout.staves[static_cast<size_t> (on)].middle() + 0.5 * sp;
+                        (upper == above ? mine : theirs).push_back (a);
+                        for (int b : group)
+                        {
+                            const auto& B = items[static_cast<size_t> (b)];
+                            two = two || (a != b && std::abs (A.x - B.x) < 0.7 * sp && (A.dir * B.dir == -1 || A.rest || B.rest));
+                        }
                     }
-                }
-                auto lasts = [&] (const std::vector<int>& of) { Fraction sum; for (int ii : of) sum += itemDuration (items[static_cast<size_t> (ii)]); return sum; };
-                const Fraction unit = lasts (mine) / Fraction (m.actual);
-                int normal = m.normal;
-                if (normal == 0) for (normal = 1; normal * 2 < m.actual;) normal *= 2;
-                if (two && ! mine.empty() && unit.n == 1 && (unit.d & (unit.d - 1)) == 0 && lasts (theirs) == unit * Fraction (normal)) group = mine;
+                    auto lasts = [&] (const std::vector<int>& of) { Fraction sum; for (int ii : of) sum += itemDuration (items[static_cast<size_t> (ii)]); return sum; };
+                    int normal = m.normal;
+                    if (normal == 0) for (normal = 1; normal * 2 < m.actual;) normal *= 2;
+                    // (one rest or note that alone lasts as long as the group, or longer, is not in it: 0034)
+                    auto whose = [&] (const std::vector<int>& of, const std::vector<int>& others) {
+                        const Fraction unit = lasts (of) / Fraction (m.actual);
+                        if (of.empty() || unit.n != 1 || (unit.d & (unit.d - 1)) != 0) return false;
+                        return lasts (others) == unit * Fraction (normal) || (others.size() == 1 && static_cast<int> (of.size()) == m.actual && lasts (others) > unit * Fraction (normal));
+                    };
+                    if (two && whose (mine, theirs)) group = mine;
+                    else if (two && static_cast<int> (theirs.size()) == m.actual && whose (theirs, mine)) group = theirs;
+                    return group;
+                };
+                group = under (m.staff);
+                // Between two staves of a part the nearer one is not always the number's: it is
+                // the other's when only that one has as many equal notes as it says (0034).
+                auto fits = [&] (const std::vector<int>& of) {
+                    Fraction sum;
+                    for (int ii : of) sum += itemDuration (items[static_cast<size_t> (ii)]);
+                    const Fraction unit = sum / Fraction (m.actual);
+                    return ! of.empty() && unit.n == 1 && (unit.d & (unit.d - 1)) == 0;
+                };
+                if (! fits (group))
+                    for (size_t k = 0; k < sys.staves.size(); ++k)
+                    {
+                        const int other = sys.staves[k];
+                        const auto mine = std::find (sys.staves.begin(), sys.staves.end(), m.staff) - sys.staves.begin();
+                        if (std::abs (static_cast<long> (k) - static_cast<long> (mine)) != 1 || sys.partOfStaff[k] != sys.partOfStaff[static_cast<size_t> (mine)]) continue;
+                        const auto& o = layout.staves[static_cast<size_t> (other)];
+                        if ((m.cy > staff.middle()) != (o.middle() > staff.middle())) continue;
+                        const auto there = under (other);
+                        const bool alike = static_cast<int> (there.size()) == m.actual && std::all_of (there.begin(), there.end(), [&] (int ii) {
+                            const auto& it = items[static_cast<size_t> (ii)];
+                            return it.dots == 0 && it.type == items[static_cast<size_t> (there.front())].type;
+                        });
+                        if (alike) group = there;
+                    }
             }
             else
             {
@@ -5473,6 +5526,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 {
                     Measure rest;
                     rest.places = m.places;
+                    rest.notShown = m.notShown;
                     for (const auto& e : m.events)
                         if (e.measureRest) rest.events.push_back (e);
                     if (extra + 1 == n) rest.right = right;
@@ -5809,11 +5863,40 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             }
             // the last bar gives up what the pickup took
             if (last && pickup && ! mismatch && most > Fraction (0) && most < length) restFor (most);
+            // A bar shorter than its time signature for no reason the page gives is marked where
+            // it has notes; a staff that only rests there rests as long as they last (0034).
+            else if (! mismatch && most > Fraction (0) && most < length)
+            {
+                // One staff alone may have been read short: then the others must say the same, or
+                // not be shown at all. And not where the time signature is not every part's (0023).
+                int sounding = 0;
+                bool full = false, resting = false;
+                for (size_t c = b + 1; c-- > 0;)
+                {
+                    const auto prints = [&] (const Part& part) { return c < part.measures.size() && part.measures[c].time; };
+                    if (std::none_of (parts.begin(), parts.end(), prints)) continue;
+                    full = ! std::all_of (parts.begin(), parts.end(), [&] (const Part& part) { return prints (part) || (c < part.measures.size() && part.measures[c].notShown); });
+                    break;
+                }
+                for (size_t p = 0; p < parts.size(); ++p)
+                    full = full || (b < parts[p].measures.size() && ownTime[p][b].length() == most
+                                    && std::any_of (parts[p].measures[b].events.begin(), parts[p].measures[b].events.end(), [] (const Event& e) { return ! e.grace && ! e.measureRest; }));
+                for (const auto& part : parts)
+                {
+                    if (b >= part.measures.size()) continue;
+                    std::set<int> with;
+                    for (const auto& e : part.measures[b].events)
+                        if (! e.grace && ! e.measureRest) with.insert (e.staff);
+                        else if (e.measureRest) resting = true;
+                    sounding += static_cast<int> (with.size());
+                }
+                if (! full && (sounding > 1 || ! resting) && (most * Fraction (2)).d == 1) restFor (most);   // a bar of odd sixteenths is notes read wrong
+            }
             for (size_t p = 0; p < parts.size(); ++p)
             {
                 if (b >= parts[p].measures.size()) continue;
                 auto& m = parts[p].measures[b];
-                if (m.multiRest > 0) continue;
+                if (m.multiRest > 0 && ! (m.notShown && m.events.empty())) continue;
                 const Fraction length = ownTime[p][b].length();
                 std::map<std::pair<int, int>, Fraction> voiceEnd;
                 bool hasEvents = false;
@@ -5855,6 +5938,7 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 for (const auto& [k, end] : voiceEnd)
                 {
                     if (k.second != 1 || end == length) continue;
+                    if (end < length && end == most && std::all_of (m.events.begin(), m.events.end(), [&] (const Event& e) { return e.staff != k.first || e.measureRest; })) continue;   // the staves with notes say it
                     if (last && pickup && end < length) continue;
                     const auto& place = static_cast<size_t> (k.first - 1) < m.places.size() ? m.places[static_cast<size_t> (k.first - 1)] : PlaceOnPage {};
                     if (place.settled && timeOf[b].length() == length) continue;   // a voice may end on the other staff

@@ -234,6 +234,14 @@ TEST ("With every number of a group matched to its notes, nothing is marked")
     // Each of the five bars is full as printed (tools/layoutscore.py).
     CHECK (convertPdf (fixture ("ms_group_numbers.pdf")).read.issues.empty());
 }
+TEST ("MuseScore: whose a rest between two staves is, a long rest while the piano is not shown, a short bar's rest") { checkFixture ("ms_whose_rests"); }
+TEST ("Only the bar shorter than its time signature is marked, and only where it has notes")
+{
+    // Bar 7 has two beats in 4/4: the piano plays both, the voice has a whole rest (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_whose_rests.pdf"));
+    CHECK (! c.read.issues.empty());
+    for (const auto& i : c.read.issues) { CHECK_EQ (i.measureIndex, 6); CHECK_EQ (i.part, 1); }
+}
 TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
 TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
 {

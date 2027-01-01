@@ -139,3 +139,15 @@ Still open: ties (395 unmarked bars), beats in crowded piano bars (370), rests (
 
 Still open: ties (393 unmarked bars), rests (284), wrong notes (223), beats (233, of which 158 hang on a number the page does not
 print); playback where parts count in different times at once.
+
+## 2027-01-01: rests again (0034)
+
+- The 284 bars wrong only in rests were sorted: two in five are rests the file counts to one staff of the piano and prints on the other.
+- Two rules looked right on the 106 pieces they were made from and spoiled about 70 bars in the others. Only the run over all pieces showed it.
+  Where the rest stands in the gap told the good cases from the bad.
+- The new test score showed two faults nobody had looked for: the later bars of a long rest, and a bracketed 3 given to the wrong hand.
+- 125 tests pass, two of them new. The 200 small pieces, hairpins and dynamics did not change.
+
+![Before and after](../whose-rests-before-after.png)
+
+Still open: ties (the largest group), notes on wrong beats, wrong notes; playback where parts count in different times at once.

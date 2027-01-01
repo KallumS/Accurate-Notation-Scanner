@@ -46,6 +46,9 @@ ms_chord_ties    ties of a chord moved clear of their notes (1), whole notes tie
 ms_group_numbers a 3 with no bracket over quarters (1) and over eighths with flags (2); a 6 over notes split between two
                  beams and two staves (3); one head and one dot for two voices (4); a 3 of the left hand's that stands
                  nearer to the four sixteenths above it (5)
+ms_whose_rests   a rest in the middle between two staves, its voice stopping early (1); a half rest under a bracketed triplet
+                 (2); a rest of three bars while the piano is not shown (3-5); a bar of two beats in 4/4, where the
+                 voice only rests (7), which must be marked
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -565,6 +568,25 @@ numbers_down = [
 ]
 out["ms_group_numbers"] = score([part([1, 2], "Piano", "GF", brace=2)],
                                 [staff(1, numbers_up, 0, "Numbers", (2, 4)), staff(2, numbers_down, 0)])
+
+# --- rests: whose, how long, and of staves that are not shown
+def lasting(s, k, n):    # bar k lasts n quarters, whatever the time signature says
+    return s[:(at := [i for i in range(len(s)) if s.startswith("<Measure>", i)][k - 1])] + f'<Measure len="{n}/4">' + s[at + 9:]
+
+
+def bare(inside): return group(3, 2, "eighth", inside).replace("<bracketType>2<", "<bracketType>1<")
+
+
+rests_sung = [notes("G4 A4 G4 E4"), notes("F4 A4 G4 F4"), REST, REST, REST, notes("E4 G4 E4 D4"), silent(2), notes("G4 E4 D4 C4")]
+rests_high = [two(beat("G5", "eighth", stem="up") + rest("eighth") + beat("G5", stem="up") + beat("E5", "half", stem="up"),
+                  hung("quarter", 4.3) + notes("E4 G4") + HIDDEN.format("quarter")),
+              notes("D5 C5", "half"), REST, REST, REST, REST, notes("E5 D5"), notes("E5 D5 C5 B4")]
+rests_deep = [notes("C3") + beat("G2", "eighth") + rest("eighth") + notes("C3 G2"),
+              two(rest("quarter") + "".join(bare(rest("eighth") + notes(x, "eighth")) for x in ("C4 D4", "B3 D4", "A3 D4")), notes("F2") + rest("quarter") + rest("half")),
+              REST, REST, REST, REST, notes("C3 G2"), notes("C3 G2", "half")]
+out["ms_whose_rests"] = score([part([1], "Voice", "G", HIDE), part([2, 3], "Piano", "GF", HIDE, brace=2)],
+                              [lasting(staff(k, b, 0, "Whose rests", (2, 6)), 7, 2) for k, b in enumerate((rests_sung, rests_high, rests_deep), 1)],
+                              "<createMultiMeasureRests>1</createMultiMeasureRests><hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>", space=SMALL)
 
 if __name__ == "__main__":
     for name, text in out.items():
