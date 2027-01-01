@@ -19,6 +19,11 @@ And for the time everything stands at (0033):
 - Where a staff counts in a time of its own, the way back to the start of the bar is
   reckoned wrongly, and its other voices start late. The score says where each one starts.
 
+And for sharps and flats (0036):
+
+- In a few scores the export loses the sharps and flats of a whole part: a note printed with a sharp
+  has one for show (<accidental>) and none that sounds (<alter>). The score has them.
+
 Only the score file is used, never what the reader read. A voice whose notes and
 rests do not agree one by one between the two files is left as it is, and counted;
 so is a whole piece (-1) whose parts or bars are not the same in number.
@@ -219,10 +224,69 @@ def settle(mscx, tree):
     return exact, moved
 
 
+def spell(mscx, tree):
+    """Sharps and flats the export leaves out, or adds, given back from the score; in place. Returns the notes changed.
+
+    Only where a voice has the same letters in the same octaves, chord by chord, in both files."""
+    if mscx.endswith(".mscz"):
+        with zipfile.ZipFile(mscx) as z:
+            score = ET.fromstring(z.read(next(n for n in z.namelist() if n.endswith(".mscx"))))
+    else:
+        score = ET.parse(mscx).getroot()
+    score = score.find("Score") if score.find("Score") is not None else score
+    staves = {s.get("id"): s.findall("Measure") for s in score.findall("Staff")}
+    parts, xparts = score.findall("Part"), tree.getroot().findall("part")
+    if len(parts) != len(xparts):
+        return 0
+    changed = 0
+    for part, xp in zip(parts, xparts):
+        mine, bars = [staves[s.get("id")] for s in part.findall("Staff")], xp.findall("measure")
+        if xp.find(".//transpose") is not None or any(len(m) != len(bars) for m in mine):
+            continue
+        for b, xm in enumerate(bars):
+            voices = {}
+            for n in xm.findall("note"):
+                if n.find("pitch") is not None:
+                    chords = voices.setdefault(int(n.findtext("voice", "1")), [])
+                    if n.find("chord") is None or not chords:
+                        chords.append([])
+                    chords[-1].append(n)
+            for number, chords in voices.items():
+                st, v = divmod(number - 1, 4)
+                there = mine[st][b].findall("voice") if st < len(mine) else []
+                want = []
+                for c in (there[v].iter("Chord") if v < len(there) else ()):
+                    want.append([])
+                    for n in c.findall("Note"):
+                        pitch, line = int(n.findtext("pitch")), int(n.findtext("tpc")) - 13      # fifths up from F
+                        alter = line // 7
+                        want[-1].append(((pitch - alter) // 12 - 1, "FCGDAEB"[line % 7], alter))
+                have = [[(int(n.findtext("pitch/octave")), n.findtext("pitch/step"), int(float(n.findtext("pitch/alter", "0")))) for n in c] for c in chords]
+                if [sorted(x[:2] for x in c) for c in want] != [sorted(x[:2] for x in c) for c in have]:
+                    continue
+                for c, w, h in zip(chords, want, have):
+                    for n, was in zip(c, h):
+                        if was in w:
+                            w.remove(was)       # as the score has it
+                    for n, was in zip(c, h):
+                        new = next((x for x in w if x[:2] == was[:2]), None)
+                        if new is None or sum(x[:2] == was[:2] for x in h) > 1:
+                            continue
+                        w.remove(new)
+                        p, a = n.find("pitch"), n.find("pitch/alter")
+                        if a is None:
+                            a = ET.Element("alter")
+                            p.insert(1, a)
+                        a.text = str(new[2])
+                        changed += 1
+    return changed
+
+
 if __name__ == "__main__":
     tree = ET.parse(sys.argv[2])
     result = correct(sys.argv[1], tree)
     times = settle(sys.argv[1], tree)
+    spelled = spell(sys.argv[1], tree)
     tree.write(sys.argv[3], encoding="UTF-8", xml_declaration=True)
     print("rests moved to the staff they are drawn on: %d; rests given their written length: %d; voices left alone: %d" % result
-          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times)
+          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times + "; sharps and flats as in the score: %d" % spelled)

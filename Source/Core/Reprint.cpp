@@ -294,7 +294,21 @@ private:
         {
             for (int l = 0; l <= 8; l += 2) line (st.box.x0, st.y (l), st.box.x1, st.y (l), 0.11 * sp);
             drawBarline (m.right, st, partBottom, false);
-            const double first = st.box.x0 + 0.6 * sp;
+            const bool newKey = opens || (m.key && key != oldKey);
+            auto timeWide = [&] (const TimeSignature& t) { return (1.75 * static_cast<double> (std::max (std::to_string (t.beats).size(), std::to_string (t.beatType).size())) + 0.5) * sp; };
+            double first = st.box.x0 + 0.6 * sp;
+            if (! opens && m.hasLeft && m.left.repeat)
+            {
+                // Signatures printed before the barline of the repeat (0036): there is no room for them after it.
+                double wide = newKey ? (std::min (7, std::abs (key != 0 ? key : oldKey)) + 0.6) * sp : 0, head = st.box.x1;
+                if (m.time && m.time->printed)
+                {
+                    if (m.time->alternating.empty()) wide += timeWide (*m.time);
+                    for (const auto& t : m.time->alternating) wide += timeWide (t);
+                }
+                for (const auto& e : m.events) if (! e.box.empty() && ! e.measureRest) head = std::min (head, e.box.x0);
+                if (wide > 0 && first + wide + 1.6 * sp > head) first = st.box.x0 - wide;
+            }
             double x = first;
             if (opens)
             {
@@ -303,18 +317,18 @@ private:
                 x += 3.1 * sp;
                 if (firstStaff && firstPart) out.words.push_back ({ std::to_string (bar + 1), st.box.x0, st.top() - 2.2 * sp, 1.7 * sp });
             }
-            if (opens || (m.key && key != oldKey)) x = drawKey (key, opens ? 0 : oldKey, r.clef, st, x);
+            if (newKey) x = drawKey (key, opens ? 0 : oldKey, r.clef, st, x);
             if (m.time && m.time->printed)
             {
                 const auto& several = m.time->alternating;
                 for (const auto& t : several.empty() ? std::vector<TimeSignature> { *m.time } : several)
                 {
                     drawTime (t, st, x);
-                    x += (1.75 * static_cast<double> (std::max (std::to_string (t.beats).size(), std::to_string (t.beatType).size())) + 0.5) * sp;
+                    x += timeWide (t);
                 }
             }
             // A repeat begins after the signatures, as engravers print it.
-            if (m.hasLeft && (m.left.repeat || m.left.style != BarStyle::Regular)) drawBarline (m.left, st, partBottom, true, x > first ? x - st.box.x0 : 0);
+            if (m.hasLeft && (m.left.repeat || m.left.style != BarStyle::Regular)) drawBarline (m.left, st, partBottom, true, x > first ? std::max (0.0, x - st.box.x0) : 0);
             if (m.multiRest > 0)
             {
                 line (st.box.x0 + 2 * sp, st.y (4), st.box.x1 - 2 * sp, st.y (4), sp);

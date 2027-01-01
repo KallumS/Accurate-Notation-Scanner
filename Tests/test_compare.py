@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from fractions import Fraction
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from truth import correct, settle
+from truth import correct, settle, spell
 try:
     import compare
 except ImportError:
@@ -159,6 +159,38 @@ class Truth(unittest.TestCase):
         result, notes = settled(mscx, 6, xnote(1, 1, 6) + xnote(1, 1, 6) + "<backup><duration>6</duration></backup>" + xnote(2, 1, 6))
         self.assertEqual(result, (0, 0))
         self.assertEqual([n[2] for n in notes], ["6", "6", "6", "6"])
+
+    def spelled(self, chords, notes, extra=""):
+        """chords: (pitch, tpc) as MuseScore writes them; notes: (step, alter or None, octave) as exported"""
+        mscx = score(1, ["".join(f"<Chord><durationType>quarter</durationType><Note><pitch>{p}</pitch><tpc>{t}</tpc></Note></Chord>" for p, t in chords)])
+        xml = "".join(f"<note><pitch><step>{s}</step>" + (f"<alter>{a}</alter>" if a is not None else "") + f"<octave>{o}</octave></pitch><duration>1</duration><voice>1</voice></note>" for s, a, o in notes)
+        tree = ET.ElementTree(ET.fromstring(f'<score-partwise><part id="P1"><measure number="1"><attributes>{extra}</attributes>{xml}</measure></part></score-partwise>'))
+        with tempfile.NamedTemporaryFile("w", suffix=".mscx", delete=False) as f:
+            f.write(mscx)
+        try:
+            n = spell(f.name, tree)
+        finally:
+            os.unlink(f.name)
+        return n, [(p.findtext("step"), p.findtext("alter"), p.findtext("octave")) for p in tree.getroot().iter("pitch")]
+
+    def test_a_natural_and_a_sharp_in_one_sign_is_a_sharp(self):
+        xml = "".join(f"<note><pitch><step>F</step><alter>{a}</alter><octave>5</octave></pitch><duration>1</duration><type>quarter</type><accidental>{sign}</accidental></note>"
+                      for a, sign in ((2, "double-sharp"), (1, "natural-sharp"), (-1, "natural-flat")))
+        with tempfile.NamedTemporaryFile("w", suffix=".musicxml", delete=False) as f:
+            f.write('<score-partwise><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>' + xml + "</measure></part></score-partwise>")
+        try:
+            self.assertEqual(sorted((o, p) for o, p, _, _ in compare.events(f.name)[0][0]), [(0, "F##5"), (1, "F#5"), (2, "F-5")])
+        finally:
+            os.unlink(f.name)
+
+    # MuseScore's tpc counts fifths: F 13, C 14 ... B 19, F sharp 20, B flat 12, C flat 7.
+    def test_a_sharp_the_export_lost_is_given_back(self):
+        self.assertEqual(self.spelled([(66, 20), (70, 12), (59, 7), (60, 14)], [("F", None, 4), ("B", None, 4), ("C", None, 4), ("C", None, 4)]),
+                         (3, [("F", "1", "4"), ("B", "-1", "4"), ("C", "-1", "4"), ("C", None, "4")]))
+
+    def test_other_letters_or_a_transposing_part_are_left_alone(self):
+        self.assertEqual(self.spelled([(66, 20)], [("G", None, 4)])[0], 0)
+        self.assertEqual(self.spelled([(66, 20)], [("F", None, 4)], "<transpose><chromatic>-2</chromatic></transpose>")[0], 0)
 
 
 if __name__ == "__main__":

@@ -262,6 +262,18 @@ TEST ("A clef in a note's place, a note moved by hand and an octave line under t
             if (n.pitch.step == 2 && n.pitch.octave == 4) ++e4;
     CHECK_EQ (e4, 1);
 }
+TEST ("MuseScore: signs that are two in one, naturals after a new key, a key before a repeat, a chord that looks like a key")
+{
+    checkFixture ("ms_new_keys");
+    CHECK (convertPdf (fixture ("ms_new_keys.pdf")).read.issues.empty());
+}
+TEST ("A note beamed across to a staff that altered the same note is marked, and only there")
+{
+    checkFixture ("ms_unsure_sign");
+    const auto c = convertPdf (fixture ("ms_unsure_sign.pdf"));
+    CHECK_EQ (c.read.issues.size(), size_t (1));
+    for (const auto& i : c.read.issues) { CHECK_EQ (i.measureIndex, 0); CHECK_EQ (i.at.size(), size_t (2)); }
+}
 TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
 TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
 {

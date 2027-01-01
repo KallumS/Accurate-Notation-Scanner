@@ -52,6 +52,9 @@ ms_whose_rests   a rest in the middle between two staves, its voice stopping ear
 ms_octave_between  an octave line between the voice and the piano, nearer the voice, that ends on the next line (2-4): the piano's
 ms_unsure_places a clef in a note's place (1), a note moved a little off its line or space (2), an octave line under two voices (3);
                  each must be marked
+ms_new_keys      a natural and a sharp in one sign, and a natural and a flat (1); new keys whose naturals come after the new signs
+                 (3, 5) and one printed before the barline of a repeat (7); a chord with two sharps that would spell a key (4)
+ms_unsure_sign   notes beamed across to the other staff, where the same note had a sharp (1) and had not (2): bar 1 must be marked
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -613,6 +616,29 @@ placed_high = [notes("D4 E4", "16th") + clef_change("F") + notes("B3 G3 B3 G3 B3
 placed_deep = [notes("C3 G2 C3") + clef_change("G") + rest("quarter"), put("C4", "quarter", 0, -0.4) + notes("E4 G4 C4"),
                clef_change("F") + octave("8vb", 1) + two(notes("C3 G2", "half"), notes("C2", "whole")), octave_end(1) + notes("C3 G2", "half")]
 out["ms_unsure_places"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, placed_high, 0, "Unsure places"), staff(2, placed_deep, 0)])
+
+# --- signs that are two in one, naturals after a new key, a key before a repeat
+def signed(p, typ, sign):
+    return chord(p, typ).replace("<Note>", f"<Note><Accidental><role>1</role><subtype>accidental{sign}</subtype></Accidental>")
+
+
+def across(p, move): return chord(p, "eighth", words=f"<staffMove>{move}</staffMove>" if move else "")
+
+
+AGAIN = "<startRepeat/>"
+keys_high = [notes("F##5", "quarter") + signed("F#5", "quarter", "NaturalSharp") + notes("Bbb4") + signed("Bb4", "quarter", "NaturalFlat"), notes("G#5 A5 F#5 E5"),
+             key_sig(1) + notes("F#5 C5 G5 D5"), notes("B4") + chord("C#5+F#5") + notes("C#5 B4"), key_sig(-3) + notes("Bb4 Eb5 Ab4 F5"), notes("G4 Ab4 Bb4 Eb5"),
+             key_sig(-1) + notes("Bb4 E5 A4 F5"), notes("E5 Bb4 A4 F4")]
+keys_low = [notes("G#3 A3", "half"), notes("B2 E3", "half"), key_sig(1) + notes("G3 F#3", "half"), notes("C3 G2", "half"), key_sig(-3) + notes("Eb3 Ab2", "half"),
+            notes("Bb2 Eb3", "half"), key_sig(-1) + notes("F3 E3", "half"), notes("C3 F2", "half")]
+keyed = [staff(1, keys_high, 4, "New keys", (4,)), staff(2, keys_low, 4)]
+for k, st in enumerate(keyed):
+    at = [i for i in range(len(st)) if st.startswith("<voice>", i)][6]
+    keyed[k] = st[:at] + AGAIN + st[at:]
+out["ms_new_keys"] = score([part([1, 2], "Piano", "GF", brace=2)], keyed, "<keySigNaturals>2</keySigNaturals>")
+sign_high = [notes(first) + across("E4", 0) + across("G4", 0) + across("F4", 0) + across("E4", 0) for first in ("C#4 E4", "D4 E4")]
+sign_low = [notes("A2 E2") + across("A2", 0) + across("E4", -1) + across("C4", 0) + across("A2", 0)] * 2
+out["ms_unsure_sign"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, sign_high, 0, "Unsure sign"), staff(2, sign_low, 0)])
 
 if __name__ == "__main__":
     for name, text in out.items():

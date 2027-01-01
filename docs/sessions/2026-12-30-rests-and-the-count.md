@@ -164,3 +164,15 @@ Still open: ties (the largest group), notes on wrong beats, wrong notes; playbac
 ![Before and after](../octave-lines-before-after.png)
 
 Still open: accidentals (617 unmarked bars), notes missing (561), ties (394), beats (232), rests (213); playback where parts count in different times at once.
+
+## 2027-01-01: sharps and flats (0036)
+
+- More than half of the 617 bars were right: MuseScore's file had lost the first violin's sharps in two quartets. The count now takes them from the score.
+- The new test score showed another fault of ours: bar 1 came out of `tools/expected.py` with a plain natural. MuseScore's file was right; music21 was not.
+- Listing every bar where the reader's key was not the file's found what the notes alone had hidden: chords with one or two sharps taken for a new key on one staff.
+- The picture for this page showed the new key drawn over the first note of the repeat. Mended; the first test for it passed without the repair, so it was made stricter.
+- 131 tests pass, three of them new, and three new checks of the count. Of the 200 small pieces two changed, both Maple Leaf Rag, four notes better. Hairpins and dynamics did not change.
+
+![Before and after](../new-keys-before-after.png)
+
+Still open: notes missing (565 unmarked bars), ties (399), beats (232), rests (214), sharps and flats (139); playback where parts count in different times at once.

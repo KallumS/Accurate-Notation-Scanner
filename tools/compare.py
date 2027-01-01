@@ -29,6 +29,8 @@ def events(path):
     # A rest that fills its bar is as long as the file says: music21 would stretch
     # it to the time signature, also in a pickup (0023).
     text = re.sub(r'<rest\b[^>]*\bmeasure="yes"[^>]*?(/?)>', r"<rest\1>", text)
+    # The old sign of a natural and a sharp together is a sharp; music21 makes it a natural (0036).
+    text = re.sub(r"(<accidental\b[^>]*>)natural-(sharp|flat)(</accidental>)", r"\1\2\3", text)
     s = converter.parse(text, format="musicxml")
     parts = []
     for p in s.parts:

@@ -8,6 +8,7 @@
 #include "PdfReader.h"
 #include "Reprint.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace ans;
@@ -164,6 +165,31 @@ TEST ("A repeat that begins after a new key and time is redrawn after them")
     CHECK (read.second > read.first);
     const auto printed = dots (pdf.pages[0].glyphs, [] (const auto& g) { return g.name; }, [] (const auto& g) { return g.origin.x; });
     CHECK (std::abs (read.second - printed.second) < 12);
+}
+
+TEST ("A new key printed before the barline of a repeat is redrawn there, not on the first note")
+{
+    // In each staff the new flat stands between the last note of bar 6 and the repeat's dots, both as
+    // printed; the print has two naturals there as well, which are not redrawn (tools/layoutscore.py).
+    const auto pdf = readPdf (fixture ("ms_new_keys.pdf"));
+    const auto again = reprint (convertPdf (fixture ("ms_new_keys.pdf")).read.score, 0);
+    int staves = 0;
+    for (const auto& dot : pdf.pages[0].glyphs)
+    {
+        if (dot.name != "repeatDot" && dot.name != "augmentationDot") continue;
+        double note = 0;
+        for (const auto& g : pdf.pages[0].glyphs)
+            if (g.name.rfind ("notehead", 0) == 0 && std::abs (g.origin.y - dot.origin.y) < 25 && g.origin.x < dot.origin.x) note = std::max (note, g.box.x1);
+        int there = 0;
+        for (const auto& g : again.symbols)
+            if (g.name == "accidentalFlat" && std::abs (g.y - dot.origin.y) < 25 && g.x > note && g.x < dot.origin.x) ++there;
+        CHECK_EQ (there, 1);
+        // and the dots stand where they are printed, clear of the first note
+        CHECK (std::any_of (again.symbols.begin(), again.symbols.end(), [&] (const auto& g) {
+            return g.name == "augmentationDot" && std::abs (g.y - dot.origin.y) < 2 && std::abs (g.x - dot.origin.x) < 3; }));
+        ++staves;
+    }
+    CHECK_EQ (staves, 4);   // two dots in each of two staves
 }
 
 TEST ("A note read a step too high is redrawn a step too high")

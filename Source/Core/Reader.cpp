@@ -48,9 +48,9 @@ int flagCount (const std::string& n)
 
 int accidentalValue (const std::string& n)
 {
-    if (n == "accidentalFlat") return -1;
+    if (n == "accidentalFlat" || n == "accidentalNaturalFlat") return -1;      // after a double flat, by the old custom (0036)
     if (n == "accidentalNatural") return 0;
-    if (n == "accidentalSharp") return 1;
+    if (n == "accidentalSharp" || n == "accidentalNaturalSharp") return 1;
     if (n == "accidentalDoubleSharp" || n == "accidentalSharpSharp") return 2;
     if (n == "accidentalDoubleFlat") return -2;
     return 99;
@@ -3322,8 +3322,55 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
         std::vector<double> keyX (ranges.size(), -1);
         int keyBefore = st.key;
         std::set<size_t> shared;
+        static const int sharpOrder[7] = { 3, 0, 4, 1, 5, 2, 6 };
+        static const int flatOrder[7] = { 6, 2, 5, 1, 4, 0, 3 };
+        // The key these signs spell, if they spell one.
+        auto keyOf = [&] (const std::vector<Acc*>& run, int base) -> std::optional<int> {
+            int sharps = 0, flats = 0;
+            std::vector<int> cancelled;     // letters with a natural
+            bool after = false;             // naturals after the new signs
+            for (const auto* a : run)
+            {
+                if (a->line < -1 || a->line > 10) return {};    // a trill's sign, over the staff
+                const int letter = ((base + a->line) % 7 + 7) % 7;
+                if (a->value == 0) { cancelled.push_back (letter); after = after || sharps + flats > 0; continue; }
+                if (after) return {};
+                if (a->value == 1) { if (flats > 0 || sharps >= 7 || sharpOrder[sharps] != letter) return {}; ++sharps; }
+                else if (a->value == -1) { if (sharps > 0 || flats >= 7 || flatOrder[flats] != letter) return {}; ++flats; }
+                else return {};
+            }
+            // Naturals alone, or after the new signs (0036), are for the signs of the
+            // old key that are no longer there, in their order.
+            if (after || sharps + flats == 0)
+            {
+                std::vector<int> gone;
+                const int kept = (keyBefore > 0 ? sharps : flats);
+                for (int k = kept; k < std::abs (keyBefore) && k < 7; ++k) gone.push_back (keyBefore > 0 ? sharpOrder[k] : flatOrder[k]);
+                if (cancelled.empty() || cancelled != gone) return {};
+            }
+            return sharps > 0 ? sharps : -flats;
+        };
         for (size_t r = 0; r < ranges.size(); ++r)
         {
+            // A new key before a repeat is printed on the near side of the barline,
+            // after the last note of the bar before (0036).
+            if (r > 0)
+            {
+                double end = ranges[r - 1].x0;
+                for (int ii : staffItems)
+                    if (const auto& it = items[static_cast<size_t> (ii)]; barOf (it.x) == static_cast<int> (r) - 1) end = std::max (end, it.x1);
+                std::vector<Acc*> last;
+                for (auto& a : accs)
+                    if (! a.attached && a.x0 > end && a.x1 < ranges[r].x0 + 0.3 * sp) last.push_back (&a);
+                bool packed = ! last.empty() && ranges[r].x0 - last.back()->x1 < 7 * sp;   // a new time may stand between
+                for (size_t k = 1; k < last.size(); ++k) packed = packed && last[k]->x0 - last[k - 1]->x1 < 0.8 * sp;
+                if (packed)
+                    if (const auto key = keyOf (last, bottomLineDiatonic (clefAt (last.front()->x0))))
+                    {
+                        barKey[r] = keyBefore = *key;
+                        for (auto* a : last) { a->attached = true; glyphUsed[static_cast<size_t> (a->glyph)] = true; }
+                    }
+            }
             double firstItem = ranges[r].x1;
             for (int ii : staffItems)
                 if (barOf (items[static_cast<size_t> (ii)].x) == static_cast<int> (r)) { firstItem = std::min (firstItem, items[static_cast<size_t> (ii)].x); }
@@ -3345,11 +3392,9 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 }
                 return others > 0 && same == others;
             };
-            if (run.empty() && (all.size() < 2 || ! onEveryStaff())) continue;
+            if (all.empty() || (run.empty() && (all.size() < 2 || ! onEveryStaff()))) continue;
             const Clef c = clefAt (all.front()->x0);
             const int base = bottomLineDiatonic (c);
-            static const int sharpOrder[7] = { 3, 0, 4, 1, 5, 2, 6 };
-            static const int flatOrder[7] = { 6, 2, 5, 1, 4, 0, 3 };
             // Naturals of a cancelled key can stand level with notes of the first
             // chord and be taken for those notes' own. If together with those left
             // over they spell the old key, sign by sign, they are the key's.
@@ -3364,41 +3409,74 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                     run = all;
                 }
             }
+            // So can its last sharps or flats. Signs packed together that spell a key,
+            // and begin and end where another staff's do, are the key's (0036).
+            {
+                std::vector<Acc*> group;    // to its end, though a grace note may stand over it
+                for (auto& a : accs)
+                    if (a.x0 >= all.front()->x0 && a.x0 < ranges[r].x1) group.push_back (&a);
+                for (size_t k = 1; k < group.size(); ++k)
+                    if (group[k]->x0 - group[k - 1]->x1 > 0.8 * sp) { group.resize (k); break; }
+                auto sameOn = [&] (int o) {
+                    bool first = false, last = false;
+                    for (size_t g = 0; g < page.glyphs.size(); ++g)
+                    {
+                        if (glyphStaff[g] != o || accidentalValue (page.glyphs[g].name) == 99) continue;
+                        const double x = page.glyphs[g].box.x0;
+                        first = first || std::abs (x - group.front()->x0) < 0.05 * sp;
+                        last = last || std::abs (x - group.back()->x0) < 0.05 * sp;
+                    }
+                    return first && last;
+                };
+                auto elsewhere = [&] { return std::any_of (sys.staves.begin(), sys.staves.end(), [&] (int o) { return o != si && sameOn (o); }); };
+                while (group.size() > 1 && ! elsewhere()) group.pop_back();     // the first note's own may follow closely
+                if (group.size() > 1 && std::any_of (group.begin(), group.end(), [] (const Acc* a) { return a->attached; }) && keyOf (group, base))
+                {
+                    for (auto* a : group) { a->attached = false; a->head = -1; }
+                    run = group;
+                }
+            }
             if (run.empty()) continue;
             // The signs of a key are packed together; one that stands apart
             // after them belongs to a note.
             for (size_t k = 1; k < run.size(); ++k)
                 if (run[k]->x0 - run[k - 1]->x1 > 0.8 * sp) { run.resize (k); break; }
-            int naturals = 0, sharps = 0, flats = 0;
-            bool orderOk = true;
+            auto newKey = keyOf (run, base);
             // A single sign close against a note's own accidental is another
             // voice's, not a key of one sharp or flat.
             if (run.size() == 1)
                 for (const auto& a : accs)
-                    if (a.attached && a.x0 > run.front()->x0 && a.x0 - run.front()->x1 < 0.7 * sp) orderOk = false;
-            for (auto* a : run)
+                    if (a.attached && a.x0 > run.front()->x0 && a.x0 - run.front()->x1 < 0.7 * sp) newKey.reset();
+            // Inside a line of music a new key is printed on every staff, at the same
+            // place. One or two signs on this staff alone are a chord's (0036).
+            if (r > 0 && run.size() < 3 && sys.staves.size() > 1)
             {
-                const int letter = ((base + a->line) % 7 + 7) % 7;
-                if (a->value == 0) { if (sharps + flats > 0) orderOk = false; ++naturals; continue; }
-                if (a->value == 1) { if (flats > 0 || sharps >= 7 || sharpOrder[sharps] != letter) orderOk = false; ++sharps; }
-                else if (a->value == -1) { if (sharps > 0 || flats >= 7 || flatOrder[flats] != letter) orderOk = false; ++flats; }
-                else orderOk = false;
+                bool elsewhere = false;
+                for (size_t g = 0; g < page.glyphs.size() && ! elsewhere; ++g)
+                    elsewhere = glyphStaff[g] != si && accidentalValue (page.glyphs[g].name) != 99 && std::abs (page.glyphs[g].box.x0 - run.front()->x0) < 0.3 * sp
+                                && std::find (sys.staves.begin(), sys.staves.end(), glyphStaff[g]) != sys.staves.end();
+                if (! elsewhere) newKey.reset();
             }
-            // A key that is cancelled prints a natural for each of its sharps or
-            // flats, in their order.
-            if (sharps + flats == 0)
-            {
-                if (naturals != std::abs (keyBefore) || naturals > 7) orderOk = false;
-                for (int k = 0; orderOk && k < naturals; ++k)
-                    if (((base + run[static_cast<size_t> (k)]->line) % 7 + 7) % 7 != (keyBefore > 0 ? sharpOrder[k] : flatOrder[k])) orderOk = false;
-            }
-            if (! orderOk && shared.insert (r).second)
+            if (! newKey && shared.insert (r).second)
             {
                 attach (1, static_cast<int> (r));
+                // Further off, past the signs of other notes: the first head on its own line.
+                for (auto* a : run)
+                {
+                    if (a->attached) continue;
+                    int to = -1;
+                    for (int ii : staffItems)
+                        for (int h : items[static_cast<size_t> (ii)].heads)
+                        {
+                            const auto& hd = heads[static_cast<size_t> (h)];
+                            if (hd.line == a->line && hd.x0 > a->x1 - 0.3 * sp && hd.x0 - a->x1 < 4.5 * sp && (to < 0 || hd.x0 < heads[static_cast<size_t> (to)].x0)) to = h;
+                        }
+                    if (to >= 0 && std::none_of (accs.begin(), accs.end(), [&] (const Acc& o) { return o.attached && o.head == to; })) { a->attached = true; a->head = to; }
+                }
                 --r;   // look at this bar again
                 continue;
             }
-            if (! orderOk)
+            if (! newKey)
             {
                 bars[r].problems.push_back ({ Issue::Warning, "Accidentals at the start of the bar were not a key signature and belong to no note; they were left out.", {} });
                 for (auto* a : run)
@@ -3408,7 +3486,7 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 }
                 continue;
             }
-            barKey[r] = keyBefore = sharps > 0 ? sharps : -flats;
+            barKey[r] = keyBefore = *newKey;
             keyX[r] = run.front()->x0;
             for (auto* a : run) { a->attached = true; glyphUsed[static_cast<size_t> (a->glyph)] = true; }
         }
@@ -3593,6 +3671,39 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             if (t.toNextSystem && heads[static_cast<size_t> (t.from)].staff == si && headItem[static_cast<size_t> (t.from)] >= 0)
                 for (const auto& n : items[static_cast<size_t> (headItem[static_cast<size_t> (t.from)])].notes)
                     if (n.line == heads[static_cast<size_t> (t.from)].line) st.openTies.push_back ({ n.line, n.pitch });
+    }
+
+    // --- a note beamed across to another staff of its part, with no sign, after that staff
+    // altered the same pitch: engravers differ on which staff's sign it keeps (0036)
+    for (const auto& it : items)
+    {
+        if (it.rest || it.grace || it.stem < 0 || it.bar < 0) continue;
+        auto indexOf = [&] (int staff) { return static_cast<size_t> (std::find (sys.staves.begin(), sys.staves.end(), staff) - sys.staves.begin()); };
+        auto beamsOf = [&] (int stem) { std::set<int> b; for (const auto& l : stems[static_cast<size_t> (stem)].levels) b.insert (l.begin(), l.end()); return b; };
+        const auto mine = beamsOf (it.stem);
+        const size_t k = indexOf (it.staff);
+        std::set<int> across;
+        for (const auto& o : items)
+        {
+            if (o.staff == it.staff || o.rest || o.stem < 0) continue;
+            const size_t ko = indexOf (o.staff);
+            if (ko >= sys.staves.size() || k >= sys.staves.size() || sys.partOfStaff[ko] != sys.partOfStaff[k]) continue;
+            const auto theirs = beamsOf (o.stem);
+            if (o.stem == it.stem || std::any_of (theirs.begin(), theirs.end(), [&] (int b) { return mine.count (b) > 0; })) across.insert (o.staff);
+        }
+        if (across.empty()) continue;
+        for (const auto& n : it.notes)
+        {
+            if (n.accidentalShown || n.tieStop) continue;
+            const Note* last = nullptr;
+            double lastX = 0;
+            for (const auto& o : items)
+                if (across.count (o.staff) > 0 && o.bar == it.bar && o.x < it.x - 0.5 * layout.staves[static_cast<size_t> (it.staff)].space)
+                    for (const auto& m : o.notes)
+                        if (m.accidentalShown && m.pitch.step == n.pitch.step && m.pitch.octave == n.pitch.octave && (last == nullptr || o.x > lastX)) { last = &m; lastX = o.x; }
+            if (last != nullptr && last->pitch.alter != n.pitch.alter)
+                out.staves[k][static_cast<size_t> (it.bar)].problems.push_back ({ Issue::Warning, "This note is beamed to the other staff, where the same note was altered earlier in the bar. The page does not say whether that sign holds here too; check it.", { n.box, last->box } });
+        }
     }
 
     // --- tuplets
