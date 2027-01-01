@@ -1,4 +1,4 @@
-"""Seventeen small MuseScore scores for page layouts and ordinary things the reader once got wrong.
+"""Small MuseScore scores for page layouts and ordinary things the reader once got wrong.
 
     python3 tools/layoutscore.py outdir     # then: mscore3 -o x.pdf x.mscx, mscore3 -o x.musicxml x.mscx
 
@@ -38,6 +38,10 @@ ms_cut_ties      ties cut by the end of a line that prints the next time after i
 ms_unsure_curves slurs moved so that nothing tells them from ties: one tilted (1), one level and flattened (3)
 ms_two_spellings  ties from one spelling of a sound to the other (1, 3-4, 5, 8-9), over a line's end (6-7), and
                  slurs between two such notes (2, 5)
+ms_small_notes   small notes that last as long as they look: they finish the bar (1), share a beat with a voice
+                 (2), are a voice (3, 7); eight grace notes, as many eighths as the bar holds (4); a new key
+                 and time between two repeats (5-6); a clef with its 8 in brackets
+ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
 import sys
@@ -451,6 +455,38 @@ spelt = [
     back("F#4", "whole", 4, "tie"),
 ]
 out["ms_two_spellings"] = score([part([1], "Voice", "G")], [staff(1, spelt, 0, "Two spellings", (3, 6))])
+
+# --- small notes that last as long as they look, among grace notes that do not; an end of a repeat, a new key and
+# time, and the start of the next; a clef with its 8 in brackets
+def tiny(s, typ="quarter", dots=0): return "".join(beat(p, typ, dots=dots, small=1) for p in s.split())
+
+
+def crowd(s): return "".join(grace(p.split("/")[0]) + chord(p.split("/")[1], "eighth") for p in s.split())
+
+
+SMALL_NOTES = [
+    notes("E5 D5") + tiny("C5 B4 A4 G4", "eighth"),
+    two(notes("A4") + beat("C5") + notes("B4", "half"), skip(1, 4) + tiny("A4 G4", "eighth")),
+    two(notes("E5 D5 C5 B4"), tiny("G4", "half", 1) + tiny("F4")),
+    crowd("D5/C5 E5/D5 F5/E5 G5/F5 F5/E5 E5/D5 D5/C5 C5/B4"),
+    notes("A4 B4") + notes("C5", "half"),
+    key_sig(2) + time(3) + notes("D5 E5 F#5"),
+    two(notes("D5", "half") + notes("C#5"), tiny("A4 G4 F#4 E4", "eighth") + tiny("E4")),
+    notes("D5", "half") + rest("quarter"),
+]
+
+
+def repeated(s, end, start):   # a repeat ends with bar `end`, the next begins with bar `start`
+    bars = s.split("<Measure>")
+    bars[end] = "<endRepeat>2</endRepeat>" + bars[end]
+    bars[start] = "<startRepeat/>" + bars[start]
+    return "<Measure>".join(bars)
+
+
+out["ms_small_notes"] = score([part([1], "Tenor", ["G8vbp"])], [repeated(staff(1, SMALL_NOTES, 0, "Small notes", (3,)), 5, 6)])
+
+# A small note that begins where nothing else does: the page does not say what it is, so it is marked
+out["ms_small_unsure"] = score([part([1], "Voice", "G")], [staff(1, [notes("C5 D5 E5 C5"), two(notes("C5", "half") + notes("B4", "half"), skip(3, 4) + tiny("G4")), notes("C5", "whole")], 0, "Unsure", ())])
 
 if __name__ == "__main__":
     for name, text in out.items():

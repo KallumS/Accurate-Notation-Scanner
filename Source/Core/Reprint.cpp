@@ -202,9 +202,9 @@ private:
         row (low, 2);
     }
 
-    void drawBarline (const Barline& b, const Staff& st, double yEnd, bool atLeft)
+    void drawBarline (const Barline& b, const Staff& st, double yEnd, bool atLeft, double after = 0)
     {
-        const double x = atLeft ? st.box.x0 : st.box.x1, thin = 0.16 * st.space, thick = 0.5 * st.space;
+        const double x = atLeft ? st.box.x0 + after : st.box.x1, thin = 0.16 * st.space, thick = 0.5 * st.space;
         const double in = atLeft ? 1 : -1;
         auto stroke = [&] (double off, double w, bool dashed = false) { line (x + in * off * st.space, st.top(), x + in * off * st.space, yEnd, w, dashed); };
         switch (b.style)
@@ -294,8 +294,8 @@ private:
         {
             for (int l = 0; l <= 8; l += 2) line (st.box.x0, st.y (l), st.box.x1, st.y (l), 0.11 * sp);
             drawBarline (m.right, st, partBottom, false);
-            if (m.hasLeft && (m.left.repeat || m.left.style != BarStyle::Regular)) drawBarline (m.left, st, partBottom, true);
-            double x = st.box.x0 + 0.6 * sp;
+            const double first = st.box.x0 + 0.6 * sp;
+            double x = first;
             if (opens)
             {
                 line (st.box.x0, st.top(), st.box.x0, partBottom, 0.16 * sp);
@@ -306,13 +306,15 @@ private:
             if (opens || (m.key && key != oldKey)) x = drawKey (key, opens ? 0 : oldKey, r.clef, st, x);
             if (m.time && m.time->printed)
             {
-                if (m.time->alternating.empty()) drawTime (*m.time, st, x);
-                for (const auto& t : m.time->alternating)
+                const auto& several = m.time->alternating;
+                for (const auto& t : several.empty() ? std::vector<TimeSignature> { *m.time } : several)
                 {
                     drawTime (t, st, x);
                     x += (1.75 * static_cast<double> (std::max (std::to_string (t.beats).size(), std::to_string (t.beatType).size())) + 0.5) * sp;
                 }
             }
+            // A repeat begins after the signatures, as engravers print it.
+            if (m.hasLeft && (m.left.repeat || m.left.style != BarStyle::Regular)) drawBarline (m.left, st, partBottom, true, x > first ? x - st.box.x0 : 0);
             if (m.multiRest > 0)
             {
                 line (st.box.x0 + 2 * sp, st.y (4), st.box.x1 - 2 * sp, st.y (4), sp);
@@ -396,6 +398,11 @@ private:
             {
                 line (e->stemX, e->stem > 0 ? low : high, e->stemX, e->stemEnd, 0.12 * sp);
                 if (e->beams.empty() && e->type >= 3) symbol (flagName (e->type, e->stem > 0), e->stemX - 0.06 * sp, e->stemEnd, size);
+                if (e->graceSlash)
+                {
+                    const double y = e->stemEnd + (e->stem > 0 ? 1.0 : -1.0) * sp;
+                    line (e->stemX - 0.5 * sp, y + 0.4 * sp, e->stemX + 0.8 * sp, y - 0.4 * sp, 0.1 * sp);
+                }
                 if (e->tremolo > 0 && e->tremoloType == 1)
                     symbol ("tremolo" + std::to_string (std::min (5, e->tremolo)), e->stemX, ((e->stem > 0 ? high : low) + e->stemEnd) * 0.5, sp);
             }

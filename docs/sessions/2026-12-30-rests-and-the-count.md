@@ -95,3 +95,16 @@ Still open: ties between notes spelled differently; accidentals that push chords
 ![Before and after](../two-spellings-before-after.png)
 
 Still open: accidentals that push chords aside; clefs before crossing hands.
+
+## 2026-12-31: the largest group left: small notes that are not grace notes (0031)
+
+- All 3,826 unmarked wrong bars of a quicker count were sorted by what differs. 600 were one quartet, shifted by a bar that is not one.
+- 528 at first, 799 after the sorting was mended, ask for something the page does not print. They stay counted as wrong; ACCURACY says how many.
+- The first rule for two verses turned the small notes that end a trill into real ones; it now takes eighths and longer only.
+- One edit of mine was not saved, and the same figures came back; seen because they were exactly the same.
+- The picture showed a repeat drawn before the new key instead of after it, and grace notes without their stroke; both put right.
+- 117 tests pass, five of them new. The 200 small pieces, hairpins and dynamics did not change.
+
+![Before and after](../small-notes-before-after.png)
+
+Still open: beats in crowded piano bars (369 unmarked bars), ties (543), rests (285); small sixteenths that have their time.

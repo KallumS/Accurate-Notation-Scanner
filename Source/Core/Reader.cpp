@@ -84,7 +84,8 @@ Clef clefFor (const std::string& n, double step)
     else if (n.rfind ("fClef", 0) == 0) c.sign = ClefSign::F;
     else if (n.rfind ("cClef", 0) == 0) c.sign = ClefSign::C;
     else { c.sign = ClefSign::Percussion; c.line = 3; }
-    if (n.find ("8vb") != std::string::npos) c.octave = -1;
+    if (n.find ("Parens") != std::string::npos) c.octave = 0;       // the "8" in brackets: an octave lower if one likes (0031)
+    else if (n.find ("8vb") != std::string::npos) c.octave = -1;
     else if (n.find ("8va") != std::string::npos) c.octave = 1;
     else if (n.find ("15mb") != std::string::npos) c.octave = -2;
     else if (n.find ("15ma") != std::string::npos) c.octave = 2;
@@ -1023,6 +1024,18 @@ void PageReader::buildItems()
             beams = std::max (static_cast<int> (st.levels.size()), st.flags);
             it.dir = st.dir;
             it.slash = st.slash;
+            // MuseScore draws the stroke through a grace note's stem as a line: rising
+            // to the right, about a space and a half long.
+            const double near = spaceNear (st.x, st.y0);
+            for (const auto& s : page.segments)
+            {
+                if (it.slash || ! it.small) break;
+                if (s.length() < 0.8 * near || s.length() > 2.5 * near || s.minX() > st.x - 0.2 * near || s.maxX() < st.x + 0.2 * near) continue;
+                const double rise = s.a.x < s.b.x ? s.a.y - s.b.y : s.b.y - s.a.y, run = s.maxX() - s.minX();
+                if (rise < 0.35 * run || rise > 1.5 * run) continue;
+                const double y = (s.a.y + s.b.y) * 0.5;
+                it.slash = y > st.y0 - 0.5 * near && y < st.y1 + 0.5 * near;
+            }
             if (st.ownStrokes > 0 && st.ownStrokes <= 4 && st.tremoloWith < 0) { it.tremolo = st.ownStrokes; it.tremoloType = 1; }
         }
         switch (kind)
@@ -2764,6 +2777,19 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 continue;
             }
             if (! music && r + 1 == ranges.size() && r > 0) continue;   // courtesy signatures
+            if (! music && r + 1 < ranges.size())
+            {
+                // Between the end of one repeat and the start of the next, a new key or
+                // time: part of the bar that follows (0031).
+                const int from = columnAt (ranges[r].x0), to = columnAt (ranges[r].x1);
+                if (from >= 0 && to >= 0 && sys.bars[static_cast<size_t> (from)].dotsBefore && ! sys.bars[static_cast<size_t> (from)].dotsAfter
+                    && sys.bars[static_cast<size_t> (to)].dotsAfter && ! sys.bars[static_cast<size_t> (to)].dotsBefore)
+                {
+                    carriedLeft = to;
+                    ranges[r + 1].x0 = ranges[r].x0;
+                    continue;
+                }
+            }
             kept.push_back (ranges[r]);
             left.push_back (carriedLeft != -2 ? carriedLeft : columnAt (ranges[r].x0));
             carriedLeft = -2;
@@ -2869,6 +2895,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
         bool openingClef = ! clefs.empty() && clefs.front().x < (ranges.empty() ? sys.x1 : ranges.front().x0 + 4 * sp);
         if (! openingClef && ! st.clefKnown)
             bars.empty() ? void() : bars[0].problems.push_back ({ Issue::Warning, "No clef at the start of the staff; read as a treble clef." });
+        if (! st.clefKnown && ! bars.empty())
+            for (size_t i = 0; i < page.glyphs.size(); ++i)
+                if (glyphStaff[i] == si && page.glyphs[i].name == "gClef8vbParens" && page.glyphs[i].box.x0 < ranges.front().x0 + 4 * sp)
+                    bars[0].problems.push_back ({ Issue::Warning, "The clef has an 8 in brackets: the part may be sung an octave lower. It was read as written.", { page.glyphs[i].box } });
         if (openingClef) { st.clef = clefs.front().clef; st.clefKnown = true; }
         out.openingClef[static_cast<size_t> (k)] = st.clef;
         auto clefAt = [&] (double x) {
@@ -3558,6 +3588,60 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 it.tuplet.stop = k + 1 == group.size() || (k + 2 == group.size() && joined (k + 1));
                 it.tuplet.bracket = bracket;
             }
+        }
+    }
+
+    // --- small notes that are not grace notes (0031): notes for another verse, a cue, a
+    // cadenza. They last as long as they look. No grace note is a half note or dotted; of
+    // the others the bar tells: it adds up with them only, or they fill it by themselves.
+    for (int k = 0; k < nStaves; ++k)
+    {
+        TimeSignature time = startTime[static_cast<size_t> (k)];
+        for (size_t r = 0; r < ranges.size(); ++r)
+        {
+            if (out.staves[static_cast<size_t> (k)][r].time) time = *out.staves[static_cast<size_t> (k)][r].time;
+            std::vector<Item*> small, full;
+            for (auto& it : items)
+                if (it.staff == sys.staves[static_cast<size_t> (k)] && it.bar == static_cast<int> (r))
+                    (it.small && ! it.rest ? small : full).push_back (&it);
+            if (small.empty()) continue;
+            const bool slashed = std::any_of (small.begin(), small.end(), [] (const Item* it) { return it->slash; });
+            Fraction little, rest;
+            for (const auto* it : small) little += itemDuration (*it);
+            bool wholeRest = false;
+            for (const auto* it : full) { rest += itemDuration (*it); wholeRest = wholeRest || (it->rest && it->type == 0); }
+            // Grace notes crowd in just before the note they lead to.
+            const double sp = layout.staves[static_cast<size_t> (sys.staves[static_cast<size_t> (k)])].space;
+            const bool leads = std::any_of (small.begin(), small.end(), [&] (const Item* it) {
+                const bool beside = std::any_of (full.begin(), full.end(), [&] (const Item* o) { return std::abs (o->x - it->x) < 0.7 * sp; });
+                return ! beside && std::any_of (full.begin(), full.end(), [&] (const Item* o) { return ! o->rest && o->x > it->x && o->x - it->x1 < 1.5 * sp; });
+            });
+            const bool all = ! slashed && ! leads && ! wholeRest && (rest + little == time.length() || (small.size() > 1 && little == time.length()));
+            // One that shares its beat with a full-size note, stem the other way, is a voice of
+            // its own (another verse); sixteenths and shorter may end a trill. So are the
+            // others of its stem that lead to no note.
+            const auto leadsOn = [&] (const Item* it) {
+                return std::any_of (full.begin(), full.end(), [&] (const Item* o) { return ! o->rest && o->x > it->x1 - 0.3 * sp && o->x - it->x1 < 1.5 * sp; });
+            };
+            bool verse[2] = { false, false };
+            for (const auto* it : small)
+                if (! it->slash && it->type <= 3 && it->dir != 0 && ! leadsOn (it))
+                    for (const auto* o : full)
+                        if (o->rest ? o->type > 0 && std::abs (it->x - o->x) < 0.8 * sp : o->dir == -it->dir && it->x - o->x > -0.5 * sp && it->x - o->x < 2.4 * sp) verse[it->dir > 0] = true;
+            for (auto* it : small)
+                if (all || (! it->slash && it->dir != 0 && verse[it->dir > 0] && ! leadsOn (it)) || (! it->slash && (it->type == 1 || (it->type == 2 && it->dots > 0) || (it->type == 3 && it->dots > 0 && it->beams.empty())))) it->small = false;
+            // Left over: an eighth or longer, no stroke through it, that leads to no note.
+            std::vector<Box> unsure;
+            for (const auto* it : small)
+            {
+                if (! it->small || it->slash || it->type > 3) continue;
+                const auto near = [&] (const std::vector<Item*>& those) {
+                    return std::any_of (those.begin(), those.end(), [&] (const Item* o) { return o != it && ! o->rest && o->x > it->x1 - 0.3 * sp && o->x - it->x1 < 3.0 * sp; });
+                };
+                if (! near (full) && ! near (small)) unsure.push_back ({ it->x, it->y0, it->x1, it->y1 });
+            }
+            if (! unsure.empty())
+                out.staves[static_cast<size_t> (k)][r].problems.push_back ({ Issue::Warning, "A small note was read as a grace note, but it stands apart from the next note. It may be a note of its own.", unsure });
         }
     }
 

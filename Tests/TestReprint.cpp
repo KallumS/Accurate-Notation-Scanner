@@ -114,6 +114,42 @@ TEST ("Redrawn: a tie between two spellings of a sound goes from the one note to
     CHECK_EQ (whole, 5);
 }
 
+TEST ("The stroke through a grace note is redrawn through its stem")
+{
+    // Eight grace notes with a stroke, all in bar 4 (tools/layoutscore.py); nothing else there slants but two beams.
+    const auto pdf = readPdf (fixture ("ms_small_notes.pdf"));
+    const auto again = reprint (convertPdf (fixture ("ms_small_notes.pdf")).read.score, 0);
+    int printed = 0, found = 0;
+    for (const auto& s : pdf.pages[0].segments)
+    {
+        const double wide = s.maxX() - s.minX(), high = std::abs (s.a.y - s.b.y);
+        if (wide < 3 || wide > 9 || high < 1.5 || high > 9) continue;
+        ++printed;
+        for (const auto& l : again.lines)
+            found += std::abs (l.y0 - l.y1) > 1.5 && std::abs (l.x0 - l.x1) > 3 && std::abs ((l.x0 + l.x1 - s.a.x - s.b.x) * 0.5) < 3 && std::abs ((l.y0 + l.y1 - s.a.y - s.b.y) * 0.5) < 5;
+    }
+    CHECK_EQ (printed, 8);
+    CHECK_EQ (found, 8);
+}
+
+TEST ("A repeat that begins after a new key and time is redrawn after them")
+{
+    // Bar 6 of the score: two sharps, 3/4, the start of a repeat, the first note (tools/layoutscore.py).
+    const auto pdf = readPdf (fixture ("ms_small_notes.pdf"));
+    const auto again = reprint (convertPdf (fixture ("ms_small_notes.pdf")).read.score, 0);
+    auto dots = [] (const auto& glyphs, auto name, auto x) {
+        double time = 0, last = 0;
+        for (const auto& g : glyphs) if (name (g) == "timeSig3") time = x (g);
+        for (const auto& g : glyphs) if ((name (g) == "repeatDot" || name (g) == "augmentationDot") && x (g) > time) last = std::max (last, x (g));
+        return std::pair (time, last);
+    };
+    const auto read = dots (again.symbols, [] (const auto& g) { return g.name; }, [] (const auto& g) { return g.x; });
+    CHECK (read.first > 0);
+    CHECK (read.second > read.first);
+    const auto printed = dots (pdf.pages[0].glyphs, [] (const auto& g) { return g.name; }, [] (const auto& g) { return g.origin.x; });
+    CHECK (std::abs (read.second - printed.second) < 12);
+}
+
 TEST ("A note read a step too high is redrawn a step too high")
 {
     auto c = convertPdf (fixture ("ms_piano_things.pdf"));

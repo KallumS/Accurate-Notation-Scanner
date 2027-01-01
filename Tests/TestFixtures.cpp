@@ -203,6 +203,29 @@ TEST ("Curves the page cannot tell are marked: one tilted, one level and flatten
     for (const auto& i : c.read.issues) if (i.message.find ("The curve between these two equal notes") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
     CHECK ((marked == std::set<int> { 1, 3 }));
 }
+TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
+TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
+{
+    // Bar 4 holds eight of them (tools/layoutscore.py); every other small note has its own time.
+    const auto c = convertPdf (fixture ("ms_small_notes.pdf"));
+    int graces = 0, struck = 0;
+    for (const auto& m : c.read.score.parts.front().measures)
+        for (const auto& e : m.events) { graces += e.grace; struck += e.graceSlash; }
+    CHECK_EQ (graces, 8);
+    CHECK_EQ (struck, 8);
+    // the clef's 8 is said once, at the beginning
+    int clef = 0;
+    for (const auto& i : c.read.issues) if (i.message.find ("The clef has an 8 in brackets") == 0) { ++clef; CHECK_EQ (i.measureIndex, 0); CHECK (! i.at.empty()); }
+    CHECK_EQ (clef, 1);
+}
+TEST ("A small note the page does not explain is marked")
+{
+    // Bar 2: a small quarter where no other note begins (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_small_unsure.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) if (i.message.find ("A small note was read as a grace note") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 2 }));
+}
 TEST ("LilyPond: Monteverdi madrigal") { checkFixture ("ly_monteverdi_madrigal.3.1"); }
 TEST ("LilyPond: Bach chorale BWV 187.7") { checkFixture ("ly_bach_bwv187.7"); }
 
