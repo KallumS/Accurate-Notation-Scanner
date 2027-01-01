@@ -349,6 +349,7 @@ private:
     bool twoVoices (int head) const;
     bool besideIt (int a, int b) const;
     bool nextTo (int a, int b) const;
+    bool graceTie (int a, int b, const Curve& cv, double sp, double away) const;
     int lengthFilled (const System& sys, double x0, double x1, Fraction shorter, Fraction longer) const;
     bool dottedBeats (const System& sys, int first, int end, int bar, Fraction length, std::map<int, Fraction>& at, bool& restsLeftOut);
     void restsBetweenStaves (const System& sys, const std::vector<TimeSignature>& startTime, const SystemRead& out, int bars);
@@ -1324,6 +1325,29 @@ bool PageReader::besideIt (int a, int b) const
     return gap < 0.35 * sp && (da != db || da == 0);
 }
 
+// Whether a curve between a grace note and a note of its pitch is a tie (0032).
+// Measured on 553: MuseScore gives ties this short one height, slurs another, and
+// sets slurs 0.9 spaces from the note.
+bool PageReader::graceTie (int a, int b, const Curve& cv, double sp, double away) const
+{
+    const auto& A = heads[static_cast<size_t> (a)];
+    const auto& B = heads[static_cast<size_t> (b)];
+    const double width = cv.box.width() / sp, height = cv.box.height() / sp;
+    if (std::abs (cv.left.y - cv.right.y) > 0.06 * sp || std::abs (away - 0.9) < 0.006) return false;
+    auto graceIn = [&] (double x0, double x1) {
+        return std::any_of (heads.begin(), heads.end(), [&] (const Head& h) { return h.small && h.staff == A.staff && h.x0 > x0 && h.x0 < x1; });
+    };
+    if (B.small)   // from a note to the grace note right after it
+        return nextTo (a, b) && ! graceIn (A.x1 - 0.1 * sp, B.x0 - 0.3 * sp) && cv.right.x < B.x0 + 0.6 * sp && away < 1.02
+               && drawnAs (0, width, height) >= 0 && height > 0.46;
+    if (B.x0 - A.x1 > 4.0 * sp) return false;
+    const bool flat = height > 0.46 && height < 0.57;
+    // From a group of grace notes it is a slur, unless it begins beside this one.
+    if (graceIn (A.x0 - 3.0 * sp, A.x0 - 0.7 * sp) || graceIn (A.x0 + 0.7 * sp, A.x0 + 3.0 * sp))
+        return width < 2.2 && flat && cv.left.x > A.x1 - 0.5 * sp && away < 1.2;
+    return away < 1.2 && (flat || (width >= 2.2 && drawnAs (0, width, height) > 0 && away < 0.87));
+}
+
 bool PageReader::nextTo (int a, int b) const
 {
     const auto& A = heads[static_cast<size_t> (a)];
@@ -1349,12 +1373,16 @@ bool PageReader::sameLineBetween (int a, int b) const
     const auto& A = heads[static_cast<size_t> (a)];
     const auto& B = heads[static_cast<size_t> (b)];
     // The other voice's notes do not count, when both ends are this one's.
+    // A whole note has no stem to tell its voice: between two of them, one with a stem is another's.
+    auto whole = [&] (int h) { const int i = headItem[static_cast<size_t> (h)]; return i >= 0 && items[static_cast<size_t> (i)].type == 0 && ! items[static_cast<size_t> (i)].rest; };
+    const bool overWhole = whole (a);
     auto dirOf = [&] (int h) { const int i = headItem[static_cast<size_t> (h)]; return i < 0 || twoVoices (h) ? 0 : items[static_cast<size_t> (i)].dir; };
     const int dir = dirOf (a) == dirOf (b) ? dirOf (a) : 0;
     for (size_t i = 0; i < heads.size(); ++i)
     {
         const auto& h = heads[i];
         if (dir != 0 && dirOf (static_cast<int> (i)) == -dir) continue;
+        if (overWhole && ! whole (static_cast<int> (i))) continue;
         if (h.staff == A.staff && h.line == A.line && ! h.small && h.x0 > A.x1 && h.x1 < B.x0
             && ! besideIt (a, static_cast<int> (i)) && ! besideIt (b, static_cast<int> (i))) return true;
     }
@@ -1382,13 +1410,56 @@ void PageReader::findTies()
     };
     // Whole ties first, then those broken by the end of a system: half a tie
     // or slur must not take a note that a whole one joins.
+    struct Chance { int curve, from, to, side; double y; };
+    std::vector<Chance> wanted, couldBe;           // pairs a curve could not have, as another had them; pairs it could
+    std::vector<std::pair<int, int>> tieCurve;     // a whole tie and its curve
     for (const bool halves : { false, true })
+    {
+    if (halves)
+        // Several ties between the same two chords lie in the order of their notes. Where
+        // one curve is left over and its note has another's, that one moves to the next (0032).
+        for (const auto& w : wanted)
+        {
+            if (used.count (w.curve)) continue;
+            for (const auto& [t, holder] : tieCurve)
+            {
+                auto& tie = ties[static_cast<size_t> (t)];
+                if (tie.from != w.from || tie.to != w.to || tie.side != w.side) continue;
+                for (const auto& o : couldBe)
+                {
+                    if (o.curve != holder || o.from == w.from || headItem[static_cast<size_t> (o.from)] != headItem[static_cast<size_t> (w.from)]
+                        || headItem[static_cast<size_t> (o.to)] != headItem[static_cast<size_t> (w.to)] || taken (startSides, o.from, o.side) || taken (endSides, o.to, o.side)) continue;
+                    if ((heads[static_cast<size_t> (o.from)].y < heads[static_cast<size_t> (w.from)].y) != (o.y < w.y)) continue;
+                    tie.from = o.from; tie.to = o.to;
+                    startSides[static_cast<size_t> (o.from)] |= o.side;
+                    endSides[static_cast<size_t> (o.to)] |= o.side;
+                    ties.push_back ({ w.from, w.to, false, false, true, w.side });
+                    used.insert (w.curve);
+                    break;
+                }
+                break;
+            }
+        }
     for (size_t c = 0; c < page.curves.size(); ++c)
     {
         if (used.count (static_cast<int> (c))) continue;
         const auto& cv = page.curves[c];
-        const int st = nearestStaff (cv.left.x, cv.left.y);
+        int st = nearestStaff (cv.left.x, cv.left.y);
         if (st < 0) continue;
+        {
+            // Over a very high note the staff nearest is the line of music above: the heads at
+            // the curve's ends say which line it is on (0032).
+            auto at = [&] (const Head& h) {
+                const double hsp = layout.staves[static_cast<size_t> (h.staff)].space;
+                return (std::abs (h.y - cv.left.y) < 1.75 * hsp && cv.left.x > h.x0 - 0.2 * hsp && cv.left.x < h.x1 + 1.3 * hsp)
+                       || (std::abs (h.y - cv.right.y) < 1.75 * hsp && cv.right.x > h.x0 - 1.3 * hsp && cv.right.x < h.x1 + 0.2 * hsp);
+            };
+            const int system = layout.staves[static_cast<size_t> (st)].system;
+            int other = -1;
+            for (const auto& h : heads)
+                if (at (h)) { if (layout.staves[static_cast<size_t> (h.staff)].system == system) { other = -1; break; } other = h.staff; }
+            if (other >= 0) st = other;
+        }
         const auto& staff = layout.staves[static_cast<size_t> (st)];
         const double sp = staff.space;
         if (cv.box.height() > 2.5 * sp && cv.box.height() > 0.4 * cv.box.width()) continue;
@@ -1396,7 +1467,7 @@ void PageReader::findTies()
         const bool level = std::abs (cv.left.y - cv.right.y) <= 0.06 * sp;
         const double tilt = (cv.right.y - cv.left.y) / sp;
         const int drawn = drawnAs (tilt, cv.box.width() / sp, cv.box.height() / sp);
-        const double reach = halves && drawn <= 0 ? 1.3 : 1.75, aside = drawn <= 0 ? 1.3 : 2.1;
+        const double reach = halves ? (drawn <= 0 ? 1.3 : 1.75) : drawn > 0 ? 3.0 : 1.75, aside = drawn <= 0 ? 1.3 : 2.1;
 
         // A tie bows away from its note: the note is on its hollow side.
         const bool bowsUp = (cv.left.y + cv.right.y) * 0.5 > cv.box.cy();
@@ -1443,15 +1514,8 @@ void PageReader::findTies()
                 const auto& A = heads[static_cast<size_t> (a)];
                 const auto& B = heads[static_cast<size_t> (b)];
                 if (A.staff != B.staff || A.line != B.line || B.x0 <= A.x1 - 0.1 * sp) continue;
-                if (A.small != B.small)
-                {
-                    // One grace note alone can be tied to its note; from a group of them it is a
-                    // slur, unless it begins beside this one and is as thick as a tie.
-                    if (! A.small || B.x0 - A.x1 > 4.0 * sp) continue;
-                    const bool tied = cv.box.width() < 2.2 * sp && cv.box.height() > 0.46 * sp && cv.left.x > A.x1 - 0.5 * sp && fit (a, cv.left.y) < sp;
-                    if (! tied && std::any_of (heads.begin(), heads.end(), [&] (const Head& h) { return h.small && h.staff == A.staff && std::abs (h.x0 - A.x0) > 0.7 * sp && std::abs (h.x0 - A.x0) < 3.0 * sp; })) continue;
-                }
-                if (taken (startSides, a, side) || taken (endSides, b, side)) continue;
+                if (A.small != B.small && ! graceTie (a, b, cv, sp, fit (a, cv.left.y) / sp)) continue;
+                const bool held = taken (startSides, a, side) || taken (endSides, b, side);
                 // (from a whole note as from any other: engravers do not allow for its width)
                 double offL = (cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp, offR = (B.x0 - cv.right.x) / sp;
                 // Where the other voice's head stands beside it, the curve may stop at that one.
@@ -1464,11 +1528,21 @@ void PageReader::findTies()
                         otherStem = headItem[static_cast<size_t> (a)] >= 0 && headItem[static_cast<size_t> (b)] >= 0
                                     && items[static_cast<size_t> (headItem[static_cast<size_t> (a)])].dir * items[static_cast<size_t> (headItem[static_cast<size_t> (b)])].dir < 0;
                     }
-                const auto shape = tieShape ((cv.right.y - cv.left.y) / sp, offL, offR, fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp,
+                auto shape = tieShape ((cv.right.y - cv.left.y) / sp, offL, offR, fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp,
                                              cv.box.width() / sp, cv.box.height() / sp, nextTo (a, b));
+                if (A.small != B.small) shape = { true, false, false, false };
+                // Level, as high as a slur, and not set where a slur is set: as often a tie (0032).
+                const double near = fit (a, cv.left.y) / sp;
+                auto set = [near] (double at) { return std::abs (near - at) < 0.006; };
+                if (shape.slur && ! held && level && drawn < 0 && near > 0.87 && near < 1.36 && ! set (0.9) && ! set (1.1)) shape.either = true;
                 if (std::getenv ("ANS_DEBUG_TIES") != nullptr)
                     std::fprintf (stderr, "PAIR %zu %d-%d tie %d slur %d drawn %d off %.2f %.2f fit %.2f %.2f same %d next %d\n", c, a, b, shape.tie, shape.slur, drawn, offL, offR,
                                   fit (a, cv.left.y) / sp, fit (b, cv.right.y) / sp, sameLineBetween (a, b), nextTo (a, b));
+                if (held)   // by another curve; that one may have been another note's (0032)
+                {
+                    if (shape.tie && A.small == B.small && nextTo (a, b)) wanted.push_back ({ static_cast<int> (c), a, b, side, cv.left.y });
+                    continue;
+                }
                 if (shape.either && ! A.small && ! B.small && nextTo (a, b))
                     eitherCurve.insert ({ a, b });
                 if (shape.slur || (A.small != B.small && ! shape.tie)) continue;
@@ -1478,6 +1552,7 @@ void PageReader::findTies()
                 // Of two pitches it may join, it is the tie of the one it is placed for.
                 const bool otherPitch = bestA >= 0 && heads[static_cast<size_t> (bestA)].line != A.line;
                 const double placed = otherPitch ? (shape.moved ? sp : 0.0) - (bestMoved ? sp : 0.0) : 0.0;
+                if (shape.tie && A.small == B.small && nextTo (a, b)) couldBe.push_back ({ static_cast<int> (c), a, b, side, cv.left.y });
                 if (cost + placed < bestCost) { bestCost = cost; bestA = a; bestB = b; bestShaped = shape.tie; bestMoved = shape.moved; }
             }
         if (std::getenv ("ANS_DEBUG_TIES") != nullptr)
@@ -1497,6 +1572,7 @@ void PageReader::findTies()
         }
         if (bestA >= 0)
         {
+            tieCurve.push_back ({ static_cast<int> (ties.size()), static_cast<int> (c) });
             ties.push_back ({ bestA, bestB, false, false, bestShaped, side });
             startSides[static_cast<size_t> (bestA)] |= side;
             endSides[static_cast<size_t> (bestB)] |= side;
@@ -1505,7 +1581,15 @@ void PageReader::findTies()
         }
         if (! halves) continue;
         // A tie running off the end of a system, or in from the start of one.
-        if (drawn < 0 || std::abs (tilt) >= 0.8 || cv.box.height() < 0.46 * sp) continue;      // a slur does
+        // As high as a slur but level and right beside its note, where slurs hardly ever
+        // begin, it is read as a tie all the same, and marked (0032).
+        auto besideNote = [&] (int a) {
+            const auto& A = heads[static_cast<size_t> (a)];
+            const double off = (cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp;
+            return level && off > 0.15 && off < 0.45 && fit (a, cv.left.y) < 0.5 * sp;
+        };
+        const bool tall = drawn < 0;
+        if ((tall && std::none_of (starts.begin(), starts.end(), besideNote)) || std::abs (tilt) >= 0.8 || cv.box.height() < 0.46 * sp) continue;      // a slur does
         const auto& sys = layout.systems[static_cast<size_t> (staff.system)];
         // It is cut at the last barline: a new key or time printed after that stands clear of it.
         double end = sys.x1;
@@ -1516,7 +1600,7 @@ void PageReader::findTies()
             for (int a : starts)
                 if (! taken (startSides, a, side) && heads[static_cast<size_t> (a)].x1 < cv.right.x)
                 {
-                    if (heads[static_cast<size_t> (a)].small) continue;
+                    if (heads[static_cast<size_t> (a)].small || (tall && ! besideNote (a))) continue;
                     bool beyond = false;   // its note is its voice's last in this system
                     const int ia = headItem[static_cast<size_t> (a)];
                     const int dir = ia >= 0 ? items[static_cast<size_t> (ia)].dir : 0;
@@ -1528,6 +1612,7 @@ void PageReader::findTies()
                     bool lineAgain = false;
                     for (const auto& h : heads) lineAgain = lineAgain || (h.staff == A.staff && h.line == A.line && ! h.small && h.x0 > A.x1);
                     if (beyond && (lineAgain || (drawn <= 0 && ! level) || (drawn <= 0 && ! tieEnd ((cv.left.x - std::min (A.x1, A.x0 + 1.25 * sp)) / sp, fit (a, cv.left.y) / sp)))) continue;
+                    if (tall) eitherCurve.insert (a);
                     ties.push_back ({ a, -1, true, false, drawn > 0, side });
                     startSides[static_cast<size_t> (a)] |= side;
                     used.insert (static_cast<int> (c));
@@ -1535,6 +1620,7 @@ void PageReader::findTies()
                 }
             if (used.count (static_cast<int> (c))) continue;
         }
+        if (! tall)
         {
             for (int b : ends)
             {
@@ -1557,6 +1643,7 @@ void PageReader::findTies()
                 break;
             }
         }
+    }
     }
     findSlurs (used);
 }
@@ -5415,6 +5502,17 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             // (notes held one by one into a chord).
             const Ref* next = nullptr;
             const Ref* before = nullptr;
+            // A grace note at the same moment may be the other end (0032). In a group of them a
+            // short slur looks the same, one time in three: there the mark stays.
+            auto alone = [&] (const Ref& g) {
+                return std::none_of (notes.begin(), notes.end(), [&] (const Ref& o) { return &o != &g && o.grace && o.at == g.at && o.staff == g.staff && std::abs (o.note->box.x0 - g.note->box.x0) > 0.5 * g.note->box.width(); });
+            };
+            for (const auto& o : notes)
+            {
+                if (! o.grace || ! (start || stop) || o.staff != r.staff || sounds (o.note->pitch) != sounds (r.note->pitch)) continue;
+                if (stop && o.note->tieStart && o.at == r.at && alone (o)) stop = false;
+                if (start && o.note->tieStop && o.at == r.end && alone (o)) start = false;
+            }
             if (start || stop)
                 for (const auto& o : notes)
                 {

@@ -41,6 +41,8 @@ ms_two_spellings  ties from one spelling of a sound to the other (1, 3-4, 5, 8-9
 ms_small_notes   small notes that last as long as they look: they finish the bar (1), share a beat with a voice
                  (2), are a voice (3, 7); eight grace notes, as many eighths as the bar holds (4); a new key
                  and time between two repeats (5-6); a clef with its 8 in brackets
+ms_chord_ties    ties of a chord moved clear of their notes (1), whole notes tied past another voice's note (2-3),
+                 a tie from a grace note and one to a grace note (4), ties over very high notes (6-8)
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -487,6 +489,42 @@ out["ms_small_notes"] = score([part([1], "Tenor", ["G8vbp"])], [repeated(staff(1
 
 # A small note that begins where nothing else does: the page does not say what it is, so it is marked
 out["ms_small_unsure"] = score([part([1], "Voice", "G")], [staff(1, [notes("C5 D5 E5 C5"), two(notes("C5", "half") + notes("B4", "half"), skip(3, 4) + tiny("G4")), notes("C5", "whole")], 0, "Unsure", ())])
+
+# --- ties inside chords moved clear of their notes, whole notes tied past another voice's note, ties to and from
+# grace notes, and ties over notes so high that the line of music above is the nearer one
+def joined(typ, k, pitches, x1=0, x4=0):   # pitches: "G4:1 B4:1 D5", the spaces its curve is moved down
+    first, second = "", ""
+    for p in pitches.split():
+        p, _, y = p.partition(":")
+        first += note(p).replace("<Note>", "<Note>" + to(k, "Tie", 1, by("Tie", x1, x4, y) if y else ""))
+        second += note(p).replace("<Note>", "<Note>" + to(k, "Tie", 0))
+    return tuple(f"<Chord><durationType>{typ}</durationType>{n}</Chord>" for n in (first, second))
+
+
+def near_grace(kind, p, inside):   # a grace note with one end of a tie
+    return f"<Chord><durationType>{'16th' if kind == 'grace16' else 'eighth'}</durationType><{kind}/>{note(p).replace('<Note>', '<Note>' + inside)}</Chord>"
+
+
+def tie_end(tag, where=""): return f'<Spanner type="Tie">{"<Tie/>" if tag == "next" else ""}<{tag}><location>{where}</location></{tag}></Spanner>'
+
+
+def with_ends(p, typ, inside): return chord(p, typ).replace("<Note>", "<Note>" + inside)
+
+
+first, second = joined("half", 2, "A4 C5:-1 E5:-1 G5:-1")
+chord_ties = [
+    first + second,
+    two(notes("C5 B4 G4 A4"), over("G4", "whole", 4, "tie")),
+    two(notes("B4 G4 A4 B4"), back("G4", "whole", 4, "tie")),
+    near_grace("grace16", "A4", "") + near_grace("grace16", "C5", tie_end("next"))
+    + with_ends("C5", "half", tie_end("prev", "<grace>1</grace>") + tie_end("next", "<fractions>1/2</fractions><grace>0</grace>"))
+    + near_grace("appoggiatura", "C5", tie_end("prev", "<fractions>-1/2</fractions>")) + notes("B4", "half"),
+    notes("G4 A4 B4 C5"),
+    notes("E7") + over("F7", "half", 2, "tie") + back("F7", "quarter", 2, "tie"),
+    notes("D7 E7") + over("F7", "half", 2, "tie"),
+    back("F7", "half", 2, "tie") + notes("E7 D7"),
+]
+out["ms_chord_ties"] = score([part([1], "Voice", "G")], [staff(1, chord_ties, 0, "Chord ties", (5,))])
 
 if __name__ == "__main__":
     for name, text in out.items():

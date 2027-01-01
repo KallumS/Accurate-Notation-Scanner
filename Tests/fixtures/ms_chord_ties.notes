@@ -1,0 +1,8 @@
+S1 B1: 0 A4 2 start; 0 C5 2 start; 0 E5 2 start; 0 G5 2 start; 2 A4 2 stop; 2 C5 2 stop; 2 E5 2 stop; 2 G5 2 stop
+S1 B2: 0 C5 1 -; 0 G4 4 start; 1 B4 1 -; 2 G4 1 -; 3 A4 1 -
+S1 B3: 0 B4 1 -; 0 G4 4 stop; 1 G4 1 -; 2 A4 1 -; 3 B4 1 -
+S1 B4: 0 C5 2 continue; 2 B4 2 -
+S1 B5: 0 G4 1 -; 1 A4 1 -; 2 B4 1 -; 3 C5 1 -
+S1 B6: 0 E7 1 -; 1 F7 2 start; 3 F7 1 stop
+S1 B7: 0 D7 1 -; 1 E7 1 -; 2 F7 2 start
+S1 B8: 0 F7 2 stop; 2 E7 1 -; 3 D7 1 -

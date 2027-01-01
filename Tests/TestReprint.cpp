@@ -114,6 +114,22 @@ TEST ("Redrawn: a tie between two spellings of a sound goes from the one note to
     CHECK_EQ (whole, 5);
 }
 
+TEST ("Redrawn: ties inside a chord, past another voice's note, at grace notes and over very high notes")
+{
+    // Nine curves are printed, all ties (tools/layoutscore.py). Those of bar 1 were moved up by a space, so only
+    // from where to where they go is compared.
+    const auto pdf = readPdf (fixture ("ms_chord_ties.pdf"));
+    const auto again = reprint (convertPdf (fixture ("ms_chord_ties.pdf")).read.score, 0);
+    CHECK_EQ (pdf.pages[0].curves.size(), size_t (9));
+    CHECK_EQ (again.curves.size(), size_t (9));
+    for (const auto& printed : pdf.pages[0].curves)
+    {
+        int found = 0;
+        for (const auto& r : again.curves) found += std::abs (r.x0 - printed.left.x) < 8 && std::abs (r.x1 - printed.right.x) < 8;
+        CHECK (found > 0);
+    }
+}
+
 TEST ("The stroke through a grace note is redrawn through its stem")
 {
     // Eight grace notes with a stroke, all in bar 4 (tools/layoutscore.py); nothing else there slants but two beams.

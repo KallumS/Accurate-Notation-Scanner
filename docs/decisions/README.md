@@ -36,3 +36,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0029](0029-ties-moved-or-cut.md) | Ties cut at the last barline, and curves moved by hand | Accepted |
 | [0030](0030-one-sound-two-spellings.md) | A tie may join two spellings of one sound | Accepted |
 | [0031](0031-small-notes-with-time.md) | Small notes that are not grace notes | Accepted |
+| [0032](0032-ties-in-chords-and-at-grace-notes.md) | Ties in chords, past other voices, at grace notes and far from their notes | Accepted |

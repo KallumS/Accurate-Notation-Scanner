@@ -203,6 +203,15 @@ TEST ("Curves the page cannot tell are marked: one tilted, one level and flatten
     for (const auto& i : c.read.issues) if (i.message.find ("The curve between these two equal notes") == 0 && ! i.at.empty()) marked.insert (i.measureIndex + 1);
     CHECK ((marked == std::set<int> { 1, 3 }));
 }
+TEST ("MuseScore: ties moved inside a chord, held past another voice's note, at grace notes, over very high notes") { checkFixture ("ms_chord_ties"); }
+TEST ("Of those ties only the one out of two grace notes is marked: a short slur would look the same")
+{
+    // Bar 4 (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_chord_ties.pdf"));
+    std::set<int> marked;
+    for (const auto& i : c.read.issues) marked.insert (i.measureIndex + 1);
+    CHECK ((marked == std::set<int> { 4 }));
+}
 TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
 TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
 {

@@ -108,3 +108,18 @@ Still open: accidentals that push chords aside; clefs before crossing hands.
 ![Before and after](../small-notes-before-after.png)
 
 Still open: beats in crowded piano bars (369 unmarked bars), ties (543), rests (285); small sixteenths that have their time.
+
+## 2027-01-01: the rest of the ties (0032)
+
+- The 543 bars wrong only in a tie were sorted by cause: about half were plain ties on one line, the rest many small groups.
+- Counting a grace note as a tie's other end took away marks that stood, by luck, on 33 bars that are wrong. Keeping the
+  mark for groups of grace notes brought 25 of them back.
+- One build of mine failed, and the figures that came back were the version before; seen in the build's own message.
+- The first two drafts of the test score tested nothing new or something absurd: two curves lay on each other, and notes
+  stood so high that they were nearer the line above themselves. The third fails on the old reader in seven bars of eight.
+- 120 tests pass, three of them new. Of the 200 small pieces two changed, by one and two notes for the better.
+  Hairpins and dynamics did not change.
+
+![Before and after](../chord-ties-before-after.png)
+
+Still open: ties (395 unmarked bars), beats in crowded piano bars (370), rests (284).
