@@ -110,7 +110,8 @@ int main (int argc, char** argv)
         for (const auto& i : c.read.issues)
         {
             std::string where = "page " + std::to_string (i.page + 1);
-            if (i.measureIndex >= 0) where += ", bar " + std::to_string (i.measureIndex + 1);
+            if (i.lastMeasure > i.measureIndex) where += ", bars " + std::to_string (i.measureIndex + 1) + "-" + std::to_string (i.lastMeasure + 1);
+            else if (i.measureIndex >= 0) where += ", bar " + std::to_string (i.measureIndex + 1);
             if (i.part >= 0) where += ", part " + std::to_string (i.part + 1);
             std::fprintf (stderr, "  %s: %s: %s\n",
                           i.level == ans::Issue::Error ? "problem" : i.level == ans::Issue::Warning ? "check" : "note",

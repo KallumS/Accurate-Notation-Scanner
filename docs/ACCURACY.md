@@ -8,21 +8,25 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,352 | 89.68% → **98.12%** | 98.30% | 5.68% → **0.90%** | 5.37% |
-| OpenScore String Quartets | 132 | 91.92% → **99.25%** | 99.29% | 9.38% → **0.17%** | 2.20% |
-| Mozart piano sonatas | 58 | 96.56% → **99.25%** | 99.23% | 1.53% → **0.29%** | 8.28% |
-| Beethoven quartets | 70 | 97.34% → **99.93%** | 99.92% | 3.73% → **0.08%** | 2.41% |
-| **All four** (3.46 million notes) | 1,612 | 91.55% → **98.82%** | | 7.34% → **0.42%** | |
+| OpenScore Lieder | 1,352 | 89.68% → **98.15%** | 98.30% | 5.68% → **0.81%** | 5.47% |
+| OpenScore String Quartets | 132 | 91.92% → **99.29%** | 99.29% | 9.38% → **0.12%** | 2.22% |
+| Mozart piano sonatas | 58 | 96.56% → **99.25%** | 99.24% | 1.53% → **0.29%** | 7.18% |
+| Beethoven quartets | 70 | 97.34% → **99.93%** | 99.93% | 3.73% → **0.08%** | 2.03% |
+| **All four** (3.46 million notes) | 1,612 | 91.55% → **98.85%** | | 7.34% → **0.36%** | |
 
 - **The count was mended (0024), so these figures replace earlier ones and are not to be set
   beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
   96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,530 unmarked bars,
   is the reader's work on rests (0023), but for a few bars from 0025 and 0026.
-- **The latest step is sharps and flats (0036).** Of 617 bars with a wrong one and no mark, 335 were a fault of the count, not of the
+- **The latest step is missing notes (0037).** Of 565 bars with a note missing and no mark, 348 were a fault of the count, not of the
+  reader: notes the file itself says are not printed, such as a turn written out for playing. Counted properly, 217 → 109. All unmarked wrong
+  bars, 2,845 → 2,591 by the count alone, then → 2,458 by the reader; all wrong bars, 9,068 → 8,943 by the reader. "Before" in the table is
+  still from the count without this.
+- **Before it, sharps and flats (0036).** Of 617 bars with a wrong one and no mark, 335 were a fault of the count, not of the
   reader: in five pieces the MusicXML had lost sharps and flats that its score file has. Counted properly, 282 → 139. All unmarked wrong bars,
   3,129 → 2,978 by the count alone, then → 2,845 by the reader; all wrong bars, 9,701 → 9,433 by the reader.
   "Before" in the table is still from the count without this.
-- **Before it, wrong notes (0035):** octave lines given to the wrong staff, clefs beside notes, notes moved by hand.
+- **Before that, wrong notes (0035):** octave lines given to the wrong staff, clefs beside notes, notes moved by hand.
   Bars with a wrong note and no mark, 223 → 64; on the same 1,609 pieces, all unmarked wrong bars, 3,301 → 3,120, and all
   wrong bars, 10,174 → 9,822. Three songs whose MusicXML could not be opened now can, and are counted: 1,612 pieces.
 - **Before that, rests (0034):** bars wrong only in rests and not marked, 284 → 213; all unmarked wrong bars, 3,379 → 3,301.
@@ -40,7 +44,7 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
   all unmarked wrong bars, 4,314 → 4,194.
 - **Before that, piano music in three and four voices (0027):** 96.75% → 98.45%. Staves with three voices:
   72% → 26% of their bars wrong; four voices: 93% → 46%. Much of what is left there is marked.
-- **"Passed every check" is not proof:** 259 scores did, and 220 of them were exact.
+- **"Passed every check" is not proof:** 261 scores did, and 223 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
   differently from the original. In those 71, notes right went from 72.8% to 94.8%, and unmarked
   wrong bars from 5,120 to 874: still 39% of all the songs' unmarked wrong bars.

@@ -45,7 +45,7 @@ about particular notes, they are ringed on both. Cmd+G goes to the next one.
 
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
-Of 259 scores that passed every check, 220 matched the original exactly.
+Of 261 scores that passed every check, 223 matched the original exactly.
 Proof-read anything that matters.
 
 Each score ends as one of these:
@@ -66,8 +66,8 @@ and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 
 | Collection | Pieces | Notes | Exactly right | Bars wrong with no mark |
 | --- | ---: | ---: | ---: | ---: |
-| OpenScore Lieder (voice and piano) | 1,352 | 1.49 million | 98.1% | 0.9% |
-| OpenScore String Quartets | 132 movements | 1.57 million | 99.3% | 0.2% |
+| OpenScore Lieder (voice and piano) | 1,352 | 1.49 million | 98.2% | 0.8% |
+| OpenScore String Quartets | 132 movements | 1.57 million | 99.3% | 0.1% |
 | Mozart piano sonatas | 58 movements | 122,000 | 99.3% | 0.3% |
 | Beethoven string quartets | 70 movements | 278,000 | 99.9% | 0.1% |
 | **All** | **1,612** | **3.46 million** | **98.8%** | **0.4%** |

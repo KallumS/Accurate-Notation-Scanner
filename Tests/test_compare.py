@@ -183,6 +183,32 @@ class Truth(unittest.TestCase):
         finally:
             os.unlink(f.name)
 
+    def test_a_hidden_note_that_shares_a_printed_head_stays(self):
+        # Two voices on C4, one head and two stems: the file hides one of the two. The other hidden notes have nothing
+        # printed at their place (D4), or no stem either (the third voice, a turn written out for playing).
+        def n(step, duration, voice, hidden="", stem="up"):
+            return f"<note{hidden}><pitch><step>{step}</step><octave>4</octave></pitch><duration>{duration}</duration><voice>{voice}</voice><type>quarter</type><stem>{stem}</stem></note>"
+        no, back = ' print-object="no"', "<backup><duration>2</duration></backup>"
+        xml = n("C", 2, 1) + back + n("C", 1, 2, no, "down") + n("D", 1, 2, no, "down") + back + n("C", 1, 3, no, "none") + n("E", 1, 3, no, "none")
+        with tempfile.NamedTemporaryFile("w", suffix=".musicxml", delete=False) as f:
+            f.write('<score-partwise><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>' + xml + "</measure></part></score-partwise>")
+        try:
+            self.assertEqual(sorted(compare.events(f.name)[0][0].elements()), [(0, "C4", 1, ""), (0, "C4", 2, "")])
+        finally:
+            os.unlink(f.name)
+
+    def test_notes_that_are_not_printed_are_left_out(self):
+        def n(step, chord="", hidden=""):
+            return f"<note{hidden}>{chord}<pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"
+        no, ch = ' print-object="no"', "<chord/>"
+        xml = n("C", hidden=no) + n("D") + n("E", ch, no) + n("F", hidden=no) + n("G", ch) + n("A", hidden=no) + n("B", ch, no)
+        with tempfile.NamedTemporaryFile("w", suffix=".musicxml", delete=False) as f:
+            f.write('<score-partwise><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>' + xml + "</measure></part></score-partwise>")
+        try:
+            self.assertEqual(sorted((o, p) for o, p, _, _ in compare.events(f.name)[0][0]), [(1, "D4"), (2, "G4")])
+        finally:
+            os.unlink(f.name)
+
     # MuseScore's tpc counts fifths: F 13, C 14 ... B 19, F sharp 20, B flat 12, C flat 7.
     def test_a_sharp_the_export_lost_is_given_back(self):
         self.assertEqual(self.spelled([(66, 20), (70, 12), (59, 7), (60, 14)], [("F", None, 4), ("B", None, 4), ("C", None, 4), ("C", None, 4)]),

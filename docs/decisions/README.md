@@ -41,3 +41,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0034](0034-whose-rest-and-how-long.md) | Rests in the middle between two staves, in short bars, and of staves not shown | Accepted |
 | [0035](0035-octave-lines-clefs-and-moved-notes.md) | Octave lines between two staves, clefs in a note's place, and notes moved by hand | Accepted |
 | [0036](0036-sharps-and-flats.md) | New keys, signs that are two in one, and sharps and flats the engraver's file lost | Accepted |
+| [0037](0037-missing-notes.md) | Notes the file hides, notes near the next line of music, and whose a line is | Accepted |

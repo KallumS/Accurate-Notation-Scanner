@@ -55,6 +55,9 @@ ms_unsure_places a clef in a note's place (1), a note moved a little off its lin
 ms_new_keys      a natural and a sharp in one sign, and a natural and a flat (1); new keys whose naturals come after the new signs
                  (3, 5) and one printed before the barline of a repeat (7); a chord with two sharps that would spell a key (4)
 ms_unsure_sign   notes beamed across to the other staff, where the same note had a sharp (1) and had not (2): bar 1 must be marked
+ms_near_next_line  a note so low (2) and one so high (7) that they stand nearer to another line of music than to their own
+ms_whose_line    two voices with no names over a piano: only one is shown (1-2), both (3-4), only one again (5-6); the page does not
+                 say which, so every bar of the first and the last line must be marked for both, and none of the middle one
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -639,6 +642,16 @@ out["ms_new_keys"] = score([part([1, 2], "Piano", "GF", brace=2)], keyed, "<keyS
 sign_high = [notes(first) + across("E4", 0) + across("G4", 0) + across("F4", 0) + across("E4", 0) for first in ("C#4 E4", "D4 E4")]
 sign_low = [notes("A2 E2") + across("A2", 0) + across("E4", -1) + across("C4", 0) + across("A2", 0)] * 2
 out["ms_unsure_sign"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, sign_high, 0, "Unsure sign"), staff(2, sign_low, 0)])
+
+# --- a note nearer to another line of music; two voices with no names, of which one is shown
+CLOSE = "<minSystemDistance>6.5</minSystemDistance><maxSystemDistance>6.5</maxSystemDistance><enableVerticalSpread>0</enableVerticalSpread>"
+near = [notes("E5 D5 C5 B4"), notes("G4 C4 D3 C4"), notes("G4 A4 B4 C5"), notes("B4 A4 G4 F4"), notes("E5 D5 C5 B4"), notes("G4 A4 B4 C5"), notes("C5 D5 A6 D5"), notes("C5", "whole")]
+out["ms_near_next_line"] = score([part([1], "Violin", "G")], [staff(1, near, 0, "Near the next line", (3, 6))], CLOSE)
+one = [notes("E5 D5 C5 B4"), notes("C5 D5", "half"), notes("E5 D5 C5 D5"), notes("E5", "whole"), REST, REST]
+other = [REST, REST, notes("C5 B4 A4 B4"), notes("C5", "whole"), notes("G4 A4 B4 C5"), notes("C5", "whole")]
+out["ms_whose_line"] = score([part([1], "", "G", HIDE), part([2], "", "G", HIDE), part([3, 4], "Piano", "GF", brace=2)],
+                             [staff(1, one, 0, "Whose line", (2, 4)), staff(2, other, 0), staff(3, [notes("C4 E4 G4 E4")] * 6, 0), staff(4, [notes("C3 G2", "half")] * 6, 0)],
+                             "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
 
 if __name__ == "__main__":
     for name, text in out.items():

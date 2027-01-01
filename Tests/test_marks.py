@@ -30,6 +30,10 @@ class Marks(unittest.TestCase):
     def test_a_mark_in_another_part_is_not_a_mark(self):
         self.assertEqual(counts([bar(1, 5, False)], [mark(2, 5)]), (1, 0, 1, 0))
 
+    def test_a_mark_over_several_bars_is_on_each_of_them(self):
+        bars = [bar(1, n, False) for n in (3, 4, 6, 7)]
+        self.assertEqual(counts(bars, [dict(mark(1, 4), lastBar=6)]), (4, 2, 2, 0))
+
     def test_nothing_near(self):
         self.assertEqual(counts([bar(1, 5, False)], [mark(1, 9)]), (1, 0, 0, 1))
 

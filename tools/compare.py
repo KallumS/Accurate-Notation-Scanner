@@ -36,7 +36,7 @@ def events(path):
     for p in s.parts:
         bars = []
         for m in p.getElementsByClass(stream.Measure):
-            items = Counter()
+            items, hidden, printed = Counter(), [], set()
             for el in m.recurse().notesAndRests:
                 if el.duration.isGrace or isinstance(el, harmony.Harmony):
                     continue
@@ -48,12 +48,24 @@ def events(path):
                     items[(off, "rest", dur, "")] += 1
                     continue
                 pitches = el.pitches
+                members = [el] if isinstance(el, note.Note) else list(getattr(el, "notes", []))
                 for i, pt in enumerate(pitches):
                     tie = ""
                     t = el.tie if isinstance(el, note.Note) else (el[i].tie if isinstance(el, chord.Chord) else None)
                     if t is not None:
                         tie = t.type
+                    if i < len(members) and members[i].style.hideObjectOnPrint:
+                        if "up" in (el.stemDirection, members[i].stemDirection) or "down" in (el.stemDirection, members[i].stemDirection):
+                            hidden.append((off, pt.nameWithOctave, dur, tie))
+                        continue
+                    printed.add((off, pt.nameWithOctave))
                     items[(off, pt.nameWithOctave, dur, tie)] += 1
+            # A note the file says is not printed (a trill or a harmonic written out for playing) is not
+            # on the page: left out, as such rests are. One whose stem is printed, at the place of another
+            # voice's printed note, is there: one head, and a stem for each (0037).
+            for h in hidden:
+                if h[:2] in printed:
+                    items[h] += 1
             bars.append(items)
         parts.append(bars)
     return parts

@@ -200,6 +200,9 @@ Naming name (const std::string& fontName, unsigned unicode, const std::string& g
         return out;
     }
 
+    // MuseScore's font for harmony analysis (I, V7/ii) keeps its sharps and flats on the codes of SMuFL's noteheads (0037).
+    if (contains (font, "campania")) return out;
+
     if (unicode >= 0xE000 && unicode <= 0xF8FF)
     {
         out.name = smuflName (unicode);

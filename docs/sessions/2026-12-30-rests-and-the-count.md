@@ -176,3 +176,17 @@ Still open: accidentals (617 unmarked bars), notes missing (561), ties (394), be
 ![Before and after](../new-keys-before-after.png)
 
 Still open: notes missing (565 unmarked bars), ties (399), beats (232), rests (214), sharps and flats (139); playback where parts count in different times at once.
+
+## 2027-01-01: missing notes (0037)
+
+- Most of the 565 bars were right: the file has notes it does not print. The count now leaves them out.
+- The first rule for that left out too many, and about 200 right bars turned wrong: two voices often share one printed head, and the file hides one of the two.
+  Whether the stem is printed tells them apart.
+- The first draft of the test score had its lines so close that the low note touched the next staff. The second has more room and is still nearer to the wrong one.
+- One full measurement was thrown away: it had been started with a Python that has no music21, and 266 comparisons failed. They were run again.
+- Looking at why a few marks had moved in Mozart found the analysis signs that were read as notes.
+- 134 tests pass, three of them new, and three new checks of the count. The 200 small pieces, hairpins and dynamics did not change.
+
+![Before and after](../missing-notes-before-after.png)
+
+Still open: ties (405 unmarked bars), beats (234), rests (213), lengths (184), sharps and flats (140), notes missing (109); playback where parts count in different times at once.

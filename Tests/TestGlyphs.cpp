@@ -50,3 +50,14 @@ TEST ("A font's optional glyphs are named (Bravura's oversized noteheads)")
     CHECK_EQ (glyphs::name ("ABCDEF+Bravura", 0xF4BE, "").name, std::string ("noteheadBlackOversized"));
     CHECK_EQ (glyphs::name ("Bravura", 0xF4BD, "").name, std::string ("noteheadHalfOversized"));
 }
+
+// U+E100 and U+E102 in Campania are a flat and a sharp for harmony analysis; in a music font they are noteheads.
+TEST ("The sharps and flats of harmony analysis are not noteheads")
+{
+    for (unsigned code : { 0xE100u, 0xE101u, 0xE102u })
+    {
+        CHECK (glyphs::name ("AAAAAH+Campania", code, "").name.empty());
+        CHECK (! glyphs::name ("AAAAAH+Campania", code, "").musicFontUnread);
+        CHECK (! glyphs::name ("AAAAAD+Leland", code, "").name.empty());
+    }
+}

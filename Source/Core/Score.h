@@ -224,6 +224,7 @@ struct Issue
     int part = -1;                 // 0-based, or -1
     std::string message;
     std::vector<Box> at = {};      // the very notes it is about (0018); empty when it is about the whole bar
+    int lastMeasure = -1;          // for several bars in a row: the last of them (0037)
 };
 
 } // namespace ans

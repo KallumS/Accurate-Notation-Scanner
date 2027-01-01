@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 
@@ -418,12 +419,11 @@ int PageReader::staffForHead (const Glyph& g) const
     if (below < 0) return above;
     const auto& A = layout.staves[static_cast<size_t> (above)];
     const auto& B = layout.staves[static_cast<size_t> (below)];
-    // Staves in different systems: the nearer one.
     const double dA = y - A.bottom(), dB = B.top() - y;
-    if (A.system != B.system) return dA <= dB ? above : below;
     const bool needA = A.stepAt (y) <= -1.5, needB = B.stepAt (y) >= 9.5;
     if (! needA && needB) return above;
     if (needA && ! needB) return below;
+    // Also between two lines of music: a very low note can stand nearer the next one (0037).
     const bool ledA = hasLedger (A, -2, g.box.x0, g.box.x1);
     const bool ledB = hasLedger (B, 10, g.box.x0, g.box.x1);
     if (ledA && ! ledB) return above;
@@ -5296,6 +5296,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             // then by staves and clefs, in order. A part new to the score
             // (shown only once it plays) is added where it stands.
             std::vector<int> partOf (here.size(), -1);
+            std::vector<std::vector<int>> couldBe;      // for each, the known parts it fits equally well (0037)
+            std::vector<int> splitFrom;                  // parts whose earlier bars may belong to one that is new here
             {
                 const size_t n = here.size(), mCount = known.size();
                 const double inf = 1e9;
@@ -5314,6 +5316,28 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                         if (i < n && cost[i][j] + 3.0 < cost[i + 1][j]) { cost[i + 1][j] = cost[i][j] + 3.0; step[i + 1][j] = 2; }      // new part
                         if (j < mCount && cost[i][j] + 0.2 < cost[i][j + 1]) { cost[i][j + 1] = cost[i][j] + 0.2; step[i][j + 1] = 3; } // part not shown
                     }
+                // The parts each could be at no greater cost: the page does not say which (0037).
+                {
+                    std::vector<std::vector<double>> rest (n + 1, std::vector<double> (mCount + 1, inf));
+                    rest[n][mCount] = 0;
+                    for (size_t i = n + 1; i-- > 0;)
+                        for (size_t j = mCount + 1; j-- > 0;)
+                        {
+                            if (i < n && j < mCount) rest[i][j] = std::min (rest[i][j], rest[i + 1][j + 1] + matchCost (here[i], known[j]));
+                            if (i < n) rest[i][j] = std::min (rest[i][j], rest[i + 1][j] + 3.0);
+                            if (j < mCount) rest[i][j] = std::min (rest[i][j], rest[i][j + 1] + 0.2);
+                        }
+                    couldBe.assign (n, {});
+                    for (size_t i = 0; i < n; ++i)
+                        for (size_t j = 0; j < mCount; ++j)
+                            if (cost[i][j] + matchCost (here[i], known[j]) + rest[i + 1][j + 1] < cost[n][mCount] + 1e-6) couldBe[i].push_back (static_cast<int> (j));
+                    for (size_t i = 0; i < n; ++i)      // its own name settles it
+                        for (int j : std::vector<int> (couldBe[i]))
+                            if (! here[i].name.empty() && matchCost (here[i], known[static_cast<size_t> (j)]) < 1e-6
+                                && (sameName (here[i].name, known[static_cast<size_t> (j)].name)
+                                    || std::any_of (known[static_cast<size_t> (j)].aliases.begin(), known[static_cast<size_t> (j)].aliases.end(), [&] (const auto& a) { return sameName (here[i].name, a); })))
+                                couldBe[i] = { j };
+                }
                 std::vector<std::pair<int, int>> path;
                 for (size_t i = n, j = mCount; i > 0 || j > 0;)
                 {
@@ -5326,6 +5350,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 // insert new parts, keeping order
                 int lastMatched = -1;
                 int inserted = 0;
+                std::vector<int> now (mCount);      // where each known part is once the new ones are in
+                std::iota (now.begin(), now.end(), 0);
                 for (auto& [i, j] : path)
                 {
                     if (j >= 0)
@@ -5363,7 +5389,16 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                     partOf[static_cast<size_t> (i)] = at;
                     lastMatched = at;
                     ++inserted;
+                    for (int& k : now) if (k >= at) ++k;
                 }
+                // Two lines here, one of them new, and either could be the one line of the bars before.
+                if (inserted > 0)
+                    for (size_t i = 0; i < n; ++i)
+                        for (size_t o = i + 1; o < n; ++o)
+                            if (std::any_of (couldBe[i].begin(), couldBe[i].end(), [&] (int j) { return std::find (couldBe[o].begin(), couldBe[o].end(), j) != couldBe[o].end(); }))
+                                for (size_t k : { i, o })
+                                    if (std::find (splitFrom.begin(), splitFrom.end(), partOf[k]) == splitFrom.end()) splitFrom.push_back (partOf[k]);
+                for (auto& c : couldBe) for (int& j : c) j = now[static_cast<size_t> (j)];
                 for (size_t i = 0; i < n; ++i)   // sung once, a singer's
                 {
                     auto& k = known[static_cast<size_t> (partOf[i])];
@@ -5387,7 +5422,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 for (size_t i = 0; i < here.size(); ++i)
                     if (here[i].name.empty() && known[j].name.empty() && matchCost (here[i], known[j]) < 0.01) ambiguous = true;
             }
-            if (ambiguous)
+            const bool several = std::any_of (couldBe.begin(), couldBe.end(), [] (const auto& c) { return c.size() > 1; });
+            if (ambiguous && ! several)
                 result.issues.push_back ({ Issue::Warning, page.number, { sys.x0, layout.staves[static_cast<size_t> (sys.staves.front())].top(), sys.x1,
                                             layout.staves[static_cast<size_t> (sys.staves.back())].bottom() }, globalBar, -1,
                                           "Some parts are not shown in this system and the staves have no names; they were matched to parts by clef and order, which may be wrong." });
@@ -5446,6 +5482,29 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 std::fprintf (stderr, "  -> %d bars; staves to parts:", read.bars);
                 for (size_t k = 0; k < partIndex.size(); ++k) std::fprintf (stderr, " %d.%d", partIndex[k], staffInPart[k]);
                 std::fprintf (stderr, "\n");
+            }
+            // Who a line belongs to, where the page does not say: every bar of it, for every part it could be (0037).
+            {
+                std::set<int> maybe;
+                for (const auto& c : couldBe) if (c.size() > 1) maybe.insert (c.begin(), c.end());
+                for (int p : maybe)
+                    if (read.bars > 0)
+                        result.issues.push_back ({ Issue::Warning, page.number, { sys.x0, layout.staves[static_cast<size_t> (sys.staves.front())].top(), sys.x1,
+                                                    layout.staves[static_cast<size_t> (sys.staves.back())].bottom() }, globalBar, p,
+                                                  "Not every part is shown in this line of music, and the staves have no names. Whose line is whose could not be told; check it.", {}, globalBar + read.bars - 1 });
+                for (int p : splitFrom)
+                    if (globalBar > 0)
+                        for (const auto& other : parts)
+                            if (! other.measures.empty() && ! other.measures.front().places.empty())
+                            {
+                                auto place = other.measures.front().places.front();
+                                for (const auto& m : other.measures)      // the whole first line of them is outlined
+                                    for (const auto& more : m.places)
+                                        if (more.page == place.page && std::abs (more.box.y0 - place.box.y0) < 1.0) place.box.x1 = std::max (place.box.x1, more.box.x1);
+                                result.issues.push_back ({ Issue::Warning, place.page, place.box, 0, p,
+                                                          "A part that was not shown before begins in bar " + std::to_string (globalBar + 1) + ", beside one just like it. The bars before could belong to either; check whose they are.", {}, globalBar - 1 });
+                                break;
+                            }
             }
             for (size_t k = 0; k < sys.staves.size(); ++k)
                 partState[static_cast<size_t> (partIndex[k])][static_cast<size_t> (staffInPart[k])] = flat[k];
@@ -5708,7 +5767,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
             for (size_t b = 0; b < part.measures.size(); ++b) part.measures[b].number = std::to_string (b + 1);
         }
         for (auto& is : result.issues)
-            if (is.measureIndex >= 0 && static_cast<size_t> (is.measureIndex) < bars) is.measureIndex = newIndex[static_cast<size_t> (is.measureIndex)];
+            for (int* b : { &is.measureIndex, &is.lastMeasure })
+                if (*b >= 0 && static_cast<size_t> (*b) < bars) *b = newIndex[static_cast<size_t> (*b)];
     }
 
     // A part whose staves are hidden while the time changes changes with the rest.
@@ -6129,7 +6189,8 @@ ReadResult readScore (const std::vector<PageInk>& pages)
     // De-duplicate issues and count bars with problems.
     std::set<int> barsWithErrors;
     for (const auto& i : result.issues)
-        if (i.level != Issue::Info && i.measureIndex >= 0) barsWithErrors.insert (i.measureIndex);
+        if (i.level != Issue::Info && i.measureIndex >= 0)
+            for (int b = i.measureIndex; b <= std::max (i.measureIndex, i.lastMeasure); ++b) barsWithErrors.insert (b);
     result.barsWithIssues = static_cast<int> (barsWithErrors.size());
     return result;
 }

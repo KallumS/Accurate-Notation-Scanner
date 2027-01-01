@@ -274,6 +274,27 @@ TEST ("A note beamed across to a staff that altered the same note is marked, and
     CHECK_EQ (c.read.issues.size(), size_t (1));
     for (const auto& i : c.read.issues) { CHECK_EQ (i.measureIndex, 0); CHECK_EQ (i.at.size(), size_t (2)); }
 }
+TEST ("MuseScore: a very low and a very high note, each nearer to another line of music")
+{
+    checkFixture ("ms_near_next_line");
+    CHECK (convertPdf (fixture ("ms_near_next_line.pdf")).read.issues.empty());
+}
+// Two voices with no names (tools/layoutscore.py): one of them alone in bars 1-2 and in 5-6, both in 3-4.
+TEST ("Where the page does not say whose line it is, every bar of it is marked, for both who it could be")
+{
+    const auto c = convertPdf (fixture ("ms_whose_line.pdf"));
+    std::set<std::pair<int, int>> marked;    // part, bar
+    for (const auto& i : c.read.issues)
+    {
+        CHECK (i.level == Issue::Warning && i.page == 0 && ! i.box.empty());
+        for (int b = i.measureIndex; b <= std::max (i.measureIndex, i.lastMeasure); ++b) marked.insert ({ i.part + 1, b + 1 });
+    }
+    CHECK ((marked == std::set<std::pair<int, int>> { { 1, 1 }, { 1, 2 }, { 1, 5 }, { 1, 6 }, { 2, 1 }, { 2, 2 }, { 2, 5 }, { 2, 6 } }));
+    CHECK_EQ (c.read.barsWithIssues, 4);
+    // The outline of bars 1-2 reaches to the end of bar 2.
+    const auto& second = c.read.score.parts.back().measures[1].places.front().box;
+    for (const auto& i : c.read.issues) if (i.measureIndex == 0) CHECK (i.box.x1 > second.x1 - 1.0);
+}
 TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
 TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
 {

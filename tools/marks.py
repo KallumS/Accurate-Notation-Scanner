@@ -23,10 +23,11 @@ def coverage(result, report):
     for i in report.get("issues", []):
         if i["level"] == "info" or i["bar"] < 1:
             continue                        # bar 0: about a page, not a bar
-        if i["part"] >= 1:
-            marked.add((i["part"], i["bar"]))
-        else:
-            whole_bars.add(i["bar"])
+        for b in range(i["bar"], i.get("lastBar", i["bar"]) + 1):   # one mark can name several bars (0037)
+            if i["part"] >= 1:
+                marked.add((i["part"], b))
+            else:
+                whole_bars.add(b)
     incomplete = bool(report.get("pagesMissing"))
     any_part = {b for _, b in marked} | whole_bars
 

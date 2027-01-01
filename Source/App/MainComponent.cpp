@@ -898,7 +898,8 @@ juce::String MainComponent::issueWhere (const Job& j, const Issue& is) const
     juce::String where;
     if (is.measureIndex >= 0)
     {
-        where = "Bar " + juce::String (is.measureIndex + 1);
+        where = is.lastMeasure > is.measureIndex ? "Bars " + juce::String (is.measureIndex + 1) + ui ("\xe2\x80\x93") + juce::String (is.lastMeasure + 1)
+                                                 : "Bar " + juce::String (is.measureIndex + 1);
         if (is.part >= 0 && is.part < static_cast<int> (j.result.read.score.parts.size()))
             where += ", " + partLabel (j, is.part);
     }
