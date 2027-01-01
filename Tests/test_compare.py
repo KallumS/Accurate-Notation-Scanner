@@ -173,6 +173,7 @@ class Truth(unittest.TestCase):
             os.unlink(f.name)
         return n, [(p.findtext("step"), p.findtext("alter"), p.findtext("octave")) for p in tree.getroot().iter("pitch")]
 
+    @unittest.skipIf(compare is None, "music21 is not installed")
     def test_a_natural_and_a_sharp_in_one_sign_is_a_sharp(self):
         xml = "".join(f"<note><pitch><step>F</step><alter>{a}</alter><octave>5</octave></pitch><duration>1</duration><type>quarter</type><accidental>{sign}</accidental></note>"
                       for a, sign in ((2, "double-sharp"), (1, "natural-sharp"), (-1, "natural-flat")))
@@ -183,6 +184,7 @@ class Truth(unittest.TestCase):
         finally:
             os.unlink(f.name)
 
+    @unittest.skipIf(compare is None, "music21 is not installed")
     def test_a_hidden_note_that_shares_a_printed_head_stays(self):
         # Two voices on C4, one head and two stems: the file hides one of the two. The other hidden notes have nothing
         # printed at their place (D4), or no stem either (the third voice, a turn written out for playing).
@@ -197,6 +199,7 @@ class Truth(unittest.TestCase):
         finally:
             os.unlink(f.name)
 
+    @unittest.skipIf(compare is None, "music21 is not installed")
     def test_notes_that_are_not_printed_are_left_out(self):
         def n(step, chord="", hidden=""):
             return f"<note{hidden}>{chord}<pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"
