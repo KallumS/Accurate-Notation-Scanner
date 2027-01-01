@@ -45,7 +45,7 @@ about particular notes, they are ringed on both. Cmd+G goes to the next one.
 
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
-Of 261 scores that passed every check, 223 matched the original exactly.
+Of 261 scores that passed every check, 227 matched the original exactly.
 Proof-read anything that matters.
 
 Each score ends as one of these:
@@ -70,7 +70,7 @@ and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 | OpenScore String Quartets | 132 movements | 1.57 million | 99.3% | 0.1% |
 | Mozart piano sonatas | 58 movements | 122,000 | 99.3% | 0.3% |
 | Beethoven string quartets | 70 movements | 278,000 | 99.9% | 0.1% |
-| **All** | **1,612** | **3.46 million** | **98.8%** | **0.4%** |
+| **All** | **1,612** | **3.46 million** | **98.9%** | **0.4%** |
 
 Measured on 1 January 2027. These PDFs all came from MuseScore 3; Dorico,
 Sibelius, Finale and MuseScore 4 have not been measured yet. "Exactly right" is

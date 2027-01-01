@@ -348,6 +348,7 @@ private:
     void buildItems();
     void findDots();
     void findTies();
+    void findMovedTies (std::set<int>& used, std::vector<std::pair<int, int>>& tieCurve);
     bool twoVoices (int head) const;
     bool besideIt (int a, int b) const;
     bool nextTo (int a, int b) const;
@@ -1399,6 +1400,129 @@ bool PageReader::twoVoices (int head) const
     return up && down;
 }
 
+// Ties an editor has moved well clear of their notes: farther than findTies looks (0038).
+void PageReader::findMovedTies (std::set<int>& used, std::vector<std::pair<int, int>>& tieCurve)
+{
+    struct Loose { int curve, side; double sp; bool flat; };
+    std::vector<Loose> loose;
+    for (size_t c = 0; c < page.curves.size(); ++c)
+    {
+        if (used.count (static_cast<int> (c))) continue;
+        const auto& cv = page.curves[c];
+        const int st = nearestStaff (cv.left.x, cv.left.y);
+        if (st < 0) continue;
+        const double sp = layout.staves[static_cast<size_t> (st)].space;
+        const int drawn = drawnAs ((cv.right.y - cv.left.y) / sp, cv.box.width() / sp, cv.box.height() / sp);
+        if (drawn < 0) continue;
+        loose.push_back ({ static_cast<int> (c), (cv.left.y + cv.right.y) * 0.5 > cv.box.cy() ? 1 : 2, sp, drawn > 0 });
+    }
+    auto head = [&] (int h) -> const Head& { return heads[static_cast<size_t> (h)]; };
+    auto system = [&] (int h) { return layout.staves[static_cast<size_t> (head (h).staff)].system; };
+    // How far a curve's ends stand beyond the edges of the notes they would join.
+    auto beside = [&] (const Loose& l, int a, int b) {
+        const auto& cv = page.curves[static_cast<size_t> (l.curve)];
+        return std::make_pair ((cv.left.x - std::min (head (a).x1, head (a).x0 + 1.25 * l.sp)) / l.sp, (head (b).x0 - cv.right.x) / l.sp);
+    };
+
+    // Between two chords that share a tie already, one more flat curve is a tie of theirs as well.
+    // All of them together then lie in the order of the notes.
+    std::map<std::pair<int, int>, std::vector<int>> chords;     // two chords -> the ties between them
+    for (const auto& [t, c] : tieCurve)
+    {
+        const auto& tie = ties[static_cast<size_t> (t)];
+        const int ia = headItem[static_cast<size_t> (tie.from)], ib = headItem[static_cast<size_t> (tie.to)];
+        if (ia >= 0 && ib >= 0 && ! head (tie.from).small && ! head (tie.to).small) chords[{ ia, ib }].push_back (static_cast<int> (&tie - ties.data()));
+    }
+    for (auto& [pair, known] : chords)
+    {
+        std::vector<std::pair<int, int>> notes;
+        for (int a : items[static_cast<size_t> (pair.first)].heads)
+            for (int b : items[static_cast<size_t> (pair.second)].heads)
+                if (head (a).staff == head (b).staff && head (a).line == head (b).line && nextTo (a, b)) notes.push_back ({ a, b });
+        if (notes.size() <= known.size()) continue;
+        struct Curve { int curve, tie, side; bool flat; };
+        std::vector<Curve> curves;
+        for (const auto& l : loose)
+        {
+            if (used.count (l.curve)) continue;
+            const auto& cv = page.curves[static_cast<size_t> (l.curve)];
+            for (const auto& [a, b] : notes)
+            {
+                const auto [left, right] = beside (l, a, b);
+                if (left < -0.45 || right < -0.6 || left > 3.6 || right > 3.6) continue;     // over its middle: a slur
+                if (std::abs (cv.left.y - head (a).y) > 5.0 * l.sp || std::abs (cv.right.y - head (b).y) > 5.0 * l.sp) continue;
+                curves.push_back ({ l.curve, -1, l.side, l.flat });
+                break;
+            }
+        }
+        if (curves.empty() || curves.size() + known.size() > notes.size()) continue;
+        for (int t : known)
+            for (const auto& [tie, c] : tieCurve)
+                if (tie == t) curves.push_back ({ c, t, ties[static_cast<size_t> (t)].side, true });
+        auto y = [&] (const Curve& c) { return page.curves[static_cast<size_t> (c.curve)].left.y; };
+        std::sort (curves.begin(), curves.end(), [&] (const Curve& a, const Curve& b) { return y (a) < y (b); });
+        std::sort (notes.begin(), notes.end(), [&] (const auto& a, const auto& b) { return head (a.first).y < head (b.first).y; });
+        // The nearest way to give each curve a note of its own, in order.
+        const size_t n = curves.size(), m = notes.size();
+        std::vector<std::vector<double>> cost (n + 1, std::vector<double> (m + 1, 1e9));
+        for (size_t j = 0; j <= m; ++j) cost[0][j] = 0;
+        for (size_t i = 1; i <= n; ++i)
+            for (size_t j = i; j <= m; ++j)
+                cost[i][j] = std::min (cost[i][j - 1], cost[i - 1][j - 1] + std::abs (y (curves[i - 1]) - head (notes[j - 1].first).y));
+        for (size_t i = n, j = m; i > 0; --j)
+        {
+            if (j > i && cost[i][j] == cost[i][j - 1]) continue;
+            const auto& c = curves[i - 1];
+            const auto& [a, b] = notes[j - 1];
+            if (c.tie >= 0) { ties[static_cast<size_t> (c.tie)].from = a; ties[static_cast<size_t> (c.tie)].to = b; }
+            else
+            {
+                tieCurve.push_back ({ static_cast<int> (ties.size()), c.curve });
+                ties.push_back ({ a, b, false, false, true, c.side });
+                if (! c.flat) eitherCurve.insert ({ a, b });     // between a tie's height and a slur's
+                used.insert (c.curve);
+            }
+            --i;
+        }
+    }
+
+    // Alone, and beyond the 3 spaces findTies looks: a slur begins and ends over the middles of its
+    // notes, a tie beside them, and a tie is level.
+    for (const auto& l : loose)
+    {
+        if (used.count (l.curve)) continue;
+        const auto& cv = page.curves[static_cast<size_t> (l.curve)];
+        if (std::abs (cv.left.y - cv.right.y) > 0.01 * l.sp || ! l.flat) continue;
+        auto away = [&] (int h) { return (head (h).y - cv.left.y) * (l.side == 1 ? 1.0 : -1.0) / l.sp; };   // on its hollow side
+        std::vector<std::pair<int, int>> fits;
+        for (size_t a = 0; a < heads.size(); ++a)
+            for (size_t b = 0; b < heads.size(); ++b)
+            {
+                const int from = static_cast<int> (a), to = static_cast<int> (b);
+                if (heads[a].small || heads[b].small || heads[a].staff != heads[b].staff || heads[a].line != heads[b].line || heads[b].x0 <= heads[a].x1) continue;
+                const auto [left, right] = beside (l, from, to);
+                if (left < -0.45 || right < -0.6 || left > 1.3 || right > 1.3 || away (from) <= 3.0 || away (from) > 5.0 || ! nextTo (from, to)) continue;
+                fits.push_back ({ from, to });
+            }
+        if (fits.size() != 1) continue;
+        const auto [a, b] = fits.front();
+        // No other note between the curve and these, at either end.
+        bool nearer = false;
+        for (size_t h = 0; h < heads.size(); ++h)
+        {
+            const int i = static_cast<int> (h);
+            if (i == a || i == b || system (i) != system (a) || away (i) < 0 || away (i) > away (a)) continue;
+            nearer = nearer || (heads[h].x1 > head (a).x0 && heads[h].x0 < head (a).x1) || (heads[h].x1 > head (b).x0 && heads[h].x0 < head (b).x1);
+        }
+        const auto pair = fits.front();
+        const bool again = std::any_of (ties.begin(), ties.end(), [&] (const TieLink& t) { return t.from == pair.first || t.to == pair.second; });
+        if (nearer || again) continue;
+        tieCurve.push_back ({ static_cast<int> (ties.size()), l.curve });
+        ties.push_back ({ a, b, false, false, true, l.side });
+        used.insert (l.curve);
+    }
+}
+
 void PageReader::findTies()
 {
     std::set<int> used;
@@ -1441,6 +1565,7 @@ void PageReader::findTies()
                 break;
             }
         }
+    if (halves) findMovedTies (used, tieCurve);
     for (size_t c = 0; c < page.curves.size(); ++c)
     {
         if (used.count (static_cast<int> (c))) continue;

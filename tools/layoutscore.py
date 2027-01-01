@@ -58,6 +58,8 @@ ms_unsure_sign   notes beamed across to the other staff, where the same note had
 ms_near_next_line  a note so low (2) and one so high (7) that they stand nearer to another line of music than to their own
 ms_whose_line    two voices with no names over a piano: only one is shown (1-2), both (3-4), only one again (5-6); the page does not
                  say which, so every bar of the first and the last line must be marked for both, and none of the middle one
+ms_far_ties      ties moved far from their notes: one of a chord's, the others being in place (1, 3, 5), and one alone (2); a chord
+                 with one note tied and a slur over it, which is no second tie (4, 6)
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -652,6 +654,29 @@ other = [REST, REST, notes("C5 B4 A4 B4"), notes("C5", "whole"), notes("G4 A4 B4
 out["ms_whose_line"] = score([part([1], "", "G", HIDE), part([2], "", "G", HIDE), part([3, 4], "Piano", "GF", brace=2)],
                              [staff(1, one, 0, "Whose line", (2, 4)), staff(2, other, 0), staff(3, [notes("C4 E4 G4 E4")] * 6, 0), staff(4, [notes("C3 G2", "half")] * 6, 0)],
                              "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>")
+
+# --- ties moved farther than that: one of a chord's while the others lie at their notes, one alone; an end pulled in
+def slurred(typ, k, pitches):   # the same chord twice, its first note tied, a slur over both
+    first, second = joined(typ, k, pitches)
+    return (first.replace("</durationType>", "</durationType>" + to(k, "Slur", 1), 1), second.replace("</durationType>", "</durationType>" + to(k, "Slur", 0), 1))
+
+
+def one_tied(typ, k, pitches):   # only the lowest note of a slurred chord is tied
+    low, *rest = pitches.split()
+    first, second = slurred(typ, k, low)
+    return first.replace("</Chord>", "".join(map(note, rest)) + "</Chord>"), second.replace("</Chord>", "".join(map(note, rest)) + "</Chord>")
+
+
+away = [
+    "".join(joined("half", 2, "F4 A4 C5:-4")),
+    nudged("G4", "half", 2, 0, 0, 3.4),
+    "".join(joined("half", 2, "F4:0 A4:0 C5:-2.5")),
+    "".join(one_tied("quarter", 1, "F4 A4 C5")) + notes("G4 A4"),
+    "".join(joined("half", 2, "E4:4 G4 B4")),
+    "".join(one_tied("eighth", 0.5, "G4 C5")) + notes("D5 C5 B4"),
+    notes("C5", "whole"),
+]
+out["ms_far_ties"] = score([part([1], "Piano", "G")], [staff(1, away, 0, "Far ties", (3,))])
 
 if __name__ == "__main__":
     for name, text in out.items():

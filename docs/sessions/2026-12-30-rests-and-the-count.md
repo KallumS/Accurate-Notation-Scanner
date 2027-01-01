@@ -190,3 +190,15 @@ Still open: notes missing (565 unmarked bars), ties (399), beats (232), rests (2
 ![Before and after](../missing-notes-before-after.png)
 
 Still open: ties (405 unmarked bars), beats (234), rests (213), lengths (184), sharps and flats (140), notes missing (109); playback where parts count in different times at once.
+
+## 2027-01-01: ties far from their notes (0038)
+
+- The 405 bars were sorted by what the file says and by the curve on the page. About 60 were the file's fault, about 130 ties moved by hand.
+- The first count rule took out every tie with "visible 0" and turned three right bars wrong. The page showed the curves. MuseScore hides a tie piece by piece.
+- The rule for chords was too wide at first: it took slurs that end over the middle of a note, and ten right bars went wrong until it was narrowed.
+- Another rule looked plain on two examples and was wrong: a flat curve over other notes of the same voice is a tie 327 times of about 360. Taken out.
+- 135 tests pass, one of them new, and five new checks of the count. The 200 small pieces, hairpins and dynamics did not change.
+
+![Before and after](../far-ties-before-after.png)
+
+Still open: ties (309 unmarked bars, many causes), beats (234), rests (213), lengths (184), sharps and flats (140), notes missing (109); playback where parts count in different times at once.

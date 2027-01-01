@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from fractions import Fraction
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from truth import correct, settle, spell
+from truth import correct, settle, spell, ties
 try:
     import compare
 except ImportError:
@@ -220,6 +220,60 @@ class Truth(unittest.TestCase):
     def test_other_letters_or_a_transposing_part_are_left_alone(self):
         self.assertEqual(self.spelled([(66, 20)], [("G", None, 4)])[0], 0)
         self.assertEqual(self.spelled([(66, 20)], [("F", None, 4)], "<transpose><chromatic>-2</chromatic></transpose>")[0], 0)
+
+
+LENGTH = {1: "quarter", 2: "half"}
+
+
+def tied(voices, hide=()):
+    """voices: lists of (length, tie ends), all on middle C. hide: {(voice, note): inside of its <Tie>}. Returns (result, tie ends per voice)."""
+    inside, xml = [], ""
+    for v, notes in enumerate(voices):
+        chords = ""
+        for k, (q, _) in enumerate(notes):
+            spanner = f'<Spanner type="Tie"><Tie>{dict(hide)[v, k]}</Tie></Spanner>' if (v, k) in dict(hide) else ""
+            chords += f"<Chord><durationType>{LENGTH[q]}</durationType><Note>{spanner}<pitch>60</pitch></Note></Chord>"
+        inside.append(chords)
+        if v:
+            xml += f"<backup><duration>{sum(q for q, _ in voices[v - 1])}</duration></backup>"
+        for q, ends in notes:
+            xml += (f"<note><pitch><step>C</step><octave>4</octave></pitch><duration>{q}</duration>" + "".join(f'<tie type="{e}"/>' for e in ends)
+                    + f"<voice>{v + 1}</voice><notations>" + "".join(f'<tied type="{e}"/>' for e in ends) + "</notations></note>")
+    tree = ET.ElementTree(ET.fromstring('<score-partwise><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>' + xml + "</measure></part></score-partwise>"))
+    with tempfile.NamedTemporaryFile("w", suffix=".mscx", delete=False) as f:
+        f.write(score(1, [NEXT.join(inside)]))
+    try:
+        result = ties(f.name, tree)
+    finally:
+        os.unlink(f.name)
+    out = {}
+    for n in tree.getroot().iter("note"):
+        ends = [t.get("type") for t in n.findall("tie")]
+        assert ends == [t.get("type") for t in n.findall("notations/tied")]
+        out.setdefault(n.findtext("voice"), []).append(ends)
+    return result, list(out.values())
+
+
+class Ties(unittest.TestCase):
+    HIDDEN = "<TieSegment><visible>0</visible></TieSegment>"
+
+    def test_a_tie_hidden_in_the_score_is_taken_out_at_both_ends(self):
+        self.assertEqual(tied([[(2, ["start"]), (2, ["stop"])]], {(0, 0): "<visible>0</visible>" + self.HIDDEN}), ((1, 0), [[[], []]]))
+
+    def test_a_tie_is_drawn_unless_each_piece_of_it_is_hidden(self):
+        # MuseScore prints these: String Quartet op. 59 no. 3, first bar, has the first kind.
+        for inside in ("<visible>0</visible>", "<TieSegment/>", self.HIDDEN + "<TieSegment/>"):
+            self.assertEqual(tied([[(2, ["start"]), (2, ["stop"])]], {(0, 0): inside}), ((0, 0), [[["start"], ["stop"]]]))
+
+    def test_a_tie_goes_to_the_voice_whose_note_reaches_its_other_end(self):
+        # Two voices on one head: a quarter that carries the tie, and the half that lasts until the tied note.
+        self.assertEqual(tied([[(1, ["start"])], [(2, []), (2, ["stop"])]]), ((0, 1), [[[]], [["start"], ["stop"]]]))
+
+    def test_a_tie_that_reaches_a_note_stays(self):
+        self.assertEqual(tied([[(2, ["start"]), (2, ["stop"])], [(2, []), (2, [])]]), ((0, 0), [[["start"], ["stop"]], [[], []]]))
+
+    def test_a_tie_that_no_voice_brings_to_an_end_stays(self):
+        self.assertEqual(tied([[(1, ["start"])], [(2, []), (2, [])]]), ((0, 0), [[["start"]], [[], []]]))
 
 
 if __name__ == "__main__":

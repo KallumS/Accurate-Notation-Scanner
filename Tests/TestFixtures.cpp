@@ -279,6 +279,12 @@ TEST ("MuseScore: a very low and a very high note, each nearer to another line o
     checkFixture ("ms_near_next_line");
     CHECK (convertPdf (fixture ("ms_near_next_line.pdf")).read.issues.empty());
 }
+// Ties an editor has moved far from their notes, and slurs over chords with one note tied, which are not (0038).
+TEST ("MuseScore: ties moved far from their notes")
+{
+    checkFixture ("ms_far_ties");
+    CHECK (convertPdf (fixture ("ms_far_ties.pdf")).read.issues.empty());
+}
 // Two voices with no names (tools/layoutscore.py): one of them alone in bars 1-2 and in 5-6, both in 3-4.
 TEST ("Where the page does not say whose line it is, every bar of it is marked, for both who it could be")
 {

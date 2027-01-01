@@ -8,21 +8,25 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
 
 | Collection | Pieces read | Notes right (recall) | Precision | Wrong bars with no mark | Right bars marked needlessly |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenScore Lieder | 1,352 | 89.68% → **98.15%** | 98.30% | 5.68% → **0.81%** | 5.47% |
-| OpenScore String Quartets | 132 | 91.92% → **99.29%** | 99.29% | 9.38% → **0.12%** | 2.22% |
+| OpenScore Lieder | 1,352 | 89.68% → **98.17%** | 98.32% | 5.68% → **0.77%** | 5.49% |
+| OpenScore String Quartets | 132 | 91.92% → **99.29%** | 99.30% | 9.38% → **0.11%** | 2.23% |
 | Mozart piano sonatas | 58 | 96.56% → **99.25%** | 99.24% | 1.53% → **0.29%** | 7.18% |
 | Beethoven quartets | 70 | 97.34% → **99.93%** | 99.93% | 3.73% → **0.08%** | 2.03% |
-| **All four** (3.46 million notes) | 1,612 | 91.55% → **98.85%** | | 7.34% → **0.36%** | |
+| **All four** (3.46 million notes) | 1,612 | 91.55% → **98.86%** | | 7.34% → **0.35%** | |
 
 - **The count was mended (0024), so these figures replace earlier ones and are not to be set
   beside them.** Until then this page gave 96.55% and 1.03%. The same reader, counted properly, had
   96.71% and 0.72%: that much of the difference is the count. The rest, 4,885 → 4,530 unmarked bars,
   is the reader's work on rests (0023), but for a few bars from 0025 and 0026.
-- **The latest step is missing notes (0037).** Of 565 bars with a note missing and no mark, 348 were a fault of the count, not of the
+- **The latest step is ties moved far from their notes (0038).** Of 405 bars wrong only in a tie and not marked, 61 were a fault of the
+  file: ties it gives to a voice that has already ended, and ties it has but the score hides. Counted properly, 344 → 309. All unmarked wrong bars,
+  2,458 → 2,399 by the count alone, then → 2,359 by the reader; all wrong bars, 8,943 → 8,807 → 8,764. "Before" in the table is
+  still from the count without this.
+- **Before it, missing notes (0037).** Of 565 bars with a note missing and no mark, 348 were a fault of the count, not of the
   reader: notes the file itself says are not printed, such as a turn written out for playing. Counted properly, 217 → 109. All unmarked wrong
   bars, 2,845 → 2,591 by the count alone, then → 2,458 by the reader; all wrong bars, 9,068 → 8,943 by the reader. "Before" in the table is
   still from the count without this.
-- **Before it, sharps and flats (0036).** Of 617 bars with a wrong one and no mark, 335 were a fault of the count, not of the
+- **Before that, sharps and flats (0036).** Of 617 bars with a wrong one and no mark, 335 were a fault of the count, not of the
   reader: in five pieces the MusicXML had lost sharps and flats that its score file has. Counted properly, 282 → 139. All unmarked wrong bars,
   3,129 → 2,978 by the count alone, then → 2,845 by the reader; all wrong bars, 9,701 → 9,433 by the reader.
   "Before" in the table is still from the count without this.
@@ -44,7 +48,7 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
   all unmarked wrong bars, 4,314 → 4,194.
 - **Before that, piano music in three and four voices (0027):** 96.75% → 98.45%. Staves with three voices:
   72% → 26% of their bars wrong; four voices: 93% → 46%. Much of what is left there is marked.
-- **"Passed every check" is not proof:** 261 scores did, and 223 of them were exact.
+- **"Passed every check" is not proof:** 261 scores did, and 227 of them were exact.
 - **The worst songs** (0020). In 71 of the 1,349 a part or some bars were counted
   differently from the original. In those 71, notes right went from 72.8% to 94.8%, and unmarked
   wrong bars from 5,120 to 874: still 39% of all the songs' unmarked wrong bars.
@@ -53,8 +57,8 @@ of commit 636a15b, run on the same PDFs (MuseScore 3.6.2) with the same count.
   0.94% of bars wrong and unmarked (93.7% and 1.79% before those rules). One fault of the new rules
   was found by looking at these songs, so they are no longer quite unseen; without its repair the
   figure was 0.97%.
-- **Not every difference is a misreading.** Some songs' files write an ornament out in notes, or
-  give a tie to a voice that has already ended. They are counted as wrong all the same.
+- **Not every difference is a misreading.** Some songs' files write an ornament out in notes.
+  Where the count does not know of it, such a bar is counted as wrong all the same.
   Counted once (before 0032 and 0033), from the original files alone: of 2,951 unmarked wrong bars, **799 ask for something the
   page does not print**, a note the file says is hidden (403) or a sharp, flat or natural that is not there (396).
   The 2,951 leave out 39 pieces whose bars do not line up one to one; they stay in the table above as wrong.

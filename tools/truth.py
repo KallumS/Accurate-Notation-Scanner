@@ -24,6 +24,12 @@ And for sharps and flats (0036):
 - In a few scores the export loses the sharps and flats of a whole part: a note printed with a sharp
   has one for show (<accidental>) and none that sounds (<alter>). The score has them.
 
+And for ties (0038):
+
+- A tie can be hidden in the score, each piece of it; the page does not print it, and the export has it all the same.
+- Where two voices share a head, the tie can hang on the one whose note is over before the other end
+  begins. It reaches nothing there. The other voice's note lasts until the tied one: the tie is that one's.
+
 Only the score file is used, never what the reader read. A voice whose notes and
 rests do not agree one by one between the two files is left as it is, and counted;
 so is a whole piece (-1) whose parts or bars are not the same in number.
@@ -282,11 +288,127 @@ def spell(mscx, tree):
     return changed
 
 
+def score_chords(measure):
+    """[voice] -> its chords in order, grace notes too; MuseScore 2 writes the voice, as a track, on each chord"""
+    voices = measure.findall("voice")
+    if voices:
+        return [list(v.iter("Chord")) for v in voices]
+    out = [[], [], [], []]
+    for c in measure.findall("Chord"):
+        out[int(c.findtext("track", "0")) % 4].append(c)
+    return out
+
+
+def untie(n, end):
+    for parent, tag in ((n, "tie"), (n.find("notations"), "tied")):
+        for t in (parent.findall(tag) if parent is not None else ()):
+            if t.get("type") == end:
+                parent.remove(t)
+
+
+def ties(mscx, tree):
+    """Takes out ties the score hides, and hangs a tie on the voice whose note lasts until its other end;
+    in place, after settle(). Returns (ties taken out, ties moved)."""
+    if mscx.endswith(".mscz"):
+        with zipfile.ZipFile(mscx) as z:
+            score = ET.fromstring(z.read(next(n for n in z.namelist() if n.endswith(".mscx"))))
+    else:
+        score = ET.parse(mscx).getroot()
+    score = score.find("Score") if score.find("Score") is not None else score
+    staves = {s.get("id"): s.findall("Measure") for s in score.findall("Staff")}
+    parts, xparts = score.findall("Part"), tree.getroot().findall("part")
+    hidden = moved = 0
+    for p, xp in enumerate(xparts):
+        bars = xp.findall("measure")
+        mine = [staves[s.get("id")] for s in parts[p].findall("Staff")] if len(parts) == len(xparts) else []
+        agree = bool(mine) and all(len(m) == len(bars) for m in mine)
+        start, div, places, unseen = Fraction(0), Fraction(1), {}, []
+        everything = []
+        for b, xm in enumerate(bars):
+            at = last = most = Fraction(0)
+            voices = {}
+            for e in xm:
+                if e.tag == "attributes" and e.find("divisions") is not None:
+                    div = Fraction(e.findtext("divisions"))
+                d = Fraction(e.findtext("duration", "0")) / div if e.tag in ("note", "backup", "forward") else 0
+                if e.tag == "backup":
+                    at -= d
+                elif e.tag == "forward":
+                    at += d
+                elif e.tag == "note":
+                    if e.find("chord") is None:
+                        last, at = at, at + d
+                    if e.find("pitch") is not None:
+                        q = e.find("pitch")
+                        sound = 12 * int(q.findtext("octave")) + {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[q.findtext("step")] + int(float(q.findtext("alter", "0")))
+                        voice = int(e.findtext("voice", "1"))
+                        x = {"note": e, "at": start + last, "end": start + last + d, "sound": sound, "voice": voice, "staff": e.findtext("staff", "1"), "grace": e.find("grace") is not None}
+                        everything.append(x)
+                        places.setdefault((x["at"], sound), []).append(x)
+                        chords = voices.setdefault(voice, [])
+                        if e.find("chord") is None or not chords:
+                            chords.append([])
+                        chords[-1].append(x)
+                most = max(most, at)
+            start += most
+            for number, chords in voices.items():
+                st, v = divmod(number - 1, 4)
+                there = score_chords(mine[st][b]) if agree and st < len(mine) else []
+                want = there[v] if v < len(there) else []
+                if [len(c) for c in chords] != [len(w.findall("Note")) for w in want]:
+                    continue
+                pairs = [(sorted(c, key=lambda x: x["sound"]), sorted(w.findall("Note"), key=lambda n: int(n.findtext("pitch")))) for c, w in zip(chords, want)]
+                # The export may be written for a transposing instrument: the same distance throughout.
+                if len({x["sound"] + 12 - int(n.findtext("pitch")) for c, w in pairs for x, n in zip(c, w)}) != 1:
+                    continue
+                for c, w in pairs:
+                    for x, n in zip(c, w):
+                        t = n.find("Spanner[@type='Tie']/Tie") if n.find("Tie") is None else n.find("Tie")
+                        # MuseScore draws a tie in pieces, and hides those marked so; the mark on the tie alone hides nothing.
+                        pieces = t.findall("TieSegment") if t is not None else []
+                        if pieces and all(x.findtext("visible") == "0" for x in pieces):
+                            unseen.append(x)
+
+        def has(x, end):
+            return any(t.get("type") == end for t in x["note"].findall("tie"))
+
+        def lands(x):
+            return [y for y in places.get((x["end"], x["sound"]), []) if y is not x and has(y, "stop")]
+
+        for x in unseen:
+            if has(x, "start"):
+                to = sorted(lands(x), key=lambda y: (y["voice"] != x["voice"], y["grace"]))
+                untie(x["note"], "start")
+                if to:
+                    untie(to[0]["note"], "stop")
+                hidden += 1
+        for x in everything:
+            if x["grace"] or not has(x, "start") or places.get((x["end"], x["sound"])):
+                continue
+            for z in places[x["at"], x["sound"]]:
+                if z["voice"] != x["voice"] and z["staff"] == x["staff"] and not z["grace"] and not has(z, "start") and lands(z):
+                    for parent, tag in ((x["note"], "tie"), (x["note"].find("notations"), "tied")):
+                        t = next((t for t in (parent.findall(tag) if parent is not None else ()) if t.get("type") == "start"), None)
+                        if t is None:
+                            continue
+                        parent.remove(t)
+                        home = z["note"]
+                        if tag == "tied":
+                            home = home.find("notations") if home.find("notations") is not None else ET.SubElement(home, "notations")
+                            home.append(t)
+                        else:       # after the duration, as MusicXML has it
+                            home.insert(list(home).index(home.find("duration")) + 1, t)
+                    moved += 1
+                    break
+    return hidden, moved
+
+
 if __name__ == "__main__":
     tree = ET.parse(sys.argv[2])
     result = correct(sys.argv[1], tree)
     times = settle(sys.argv[1], tree)
     spelled = spell(sys.argv[1], tree)
+    tied = ties(sys.argv[1], tree)
     tree.write(sys.argv[3], encoding="UTF-8", xml_declaration=True)
     print("rests moved to the staff they are drawn on: %d; rests given their written length: %d; voices left alone: %d" % result
-          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times + "; sharps and flats as in the score: %d" % spelled)
+          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times + "; sharps and flats as in the score: %d" % spelled + "; hidden ties taken out: %d; ties hung on the voice that reaches: %d" % tied)
