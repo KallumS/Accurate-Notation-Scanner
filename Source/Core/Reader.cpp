@@ -2443,6 +2443,19 @@ PageReader::Broken PageReader::settleBroken (const System& sys, int first, int e
         choose (0);
         if (answers.empty() && ! plainly.empty()) { answers = plainly; best = plainBest; steps = 0; }
     }
+    // Where only the dot's owner is open: no note begins off every beat its printed values
+    // reach (a 16th on the fourth 32nd, with no 32nd in the bar), if another answer has none.
+    const bool byDots = std::all_of (answers.begin(), answers.end(), [&] (const Answer& a) {
+        return std::count_if (answers.begin(), answers.end(), [&] (const Answer& b) { return b.dots == a.dots; }) == 1; });
+    if (answers.size() > 1 && ! triplets && byDots)
+    {
+        Fraction least (8);
+        for (int ii : list) least = std::min (least, baseDuration (item (ii).type));
+        std::vector<Answer> even;
+        for (const auto& a : answers)
+            if (std::all_of (a.places.begin(), a.places.end(), [&] (const auto& p) { return item (p.first).tuplet.active() || p.second.at.d % 3 == 0 || (p.second.at / least).d == 1; })) even.push_back (a);
+        if (even.size() == 1) answers = even;
+    }
     out.answers = steps > most || std::any_of (answers.begin(), answers.end(), [] (const Answer& a) { return a.brief; }) ? 0 : static_cast<int> (answers.size());
     if (std::getenv ("ANS_DEBUG_SETTLE") != nullptr)
     {
@@ -2472,6 +2485,10 @@ PageReader::Broken PageReader::settleBroken (const System& sys, int first, int e
             if (place.triplet) out.triplets[ii] = { 3, 2, place.start, place.stop, false, false };
         }
     out.confirmed = alone.size() < 2;
+    // Equal notes under one beam, some of them triplets and some not, with no number: a guess.
+    for (const auto& [a, t] : out.triplets)
+        for (int b : list)
+            if (out.triplets.count (b) == 0 && ! item (b).rest && ! item (b).tuplet.active() && item (b).type == item (a).type && oneBeam (a, b)) out.confirmed = false;
     return out;
 }
 
@@ -3625,6 +3642,120 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                                     group.push_back (static_cast<int> (i));
                     }
             }
+            // A number over notes that cross between two staves can stand far from their beam, or
+            // beside a line that is no bracket of its. Then it is the beam's that has just as
+            // many notes, all alike, with the number over their middle (0033).
+            const bool claimed = std::any_of (group.begin(), group.end(), [&] (int ii) { return ! items[static_cast<size_t> (ii)].tuplet.active(); });
+            bool whole = false;
+            // As many of these notes, one after another and all alike, as the number says, with it over their middle
+            auto over = [&] (std::vector<int> of, double reach) {
+                std::sort (of.begin(), of.end(), [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });
+                for (size_t i = 0; i + static_cast<size_t> (m.actual) <= of.size(); ++i)
+                {
+                    const auto &first = items[static_cast<size_t> (of[i])], &last = items[static_cast<size_t> (of[i + static_cast<size_t> (m.actual) - 1])];
+                    if (std::abs ((first.x + last.x1) * 0.5 - m.cx) < reach * sp
+                        && std::all_of (of.begin() + static_cast<long> (i), of.begin() + static_cast<long> (i) + m.actual, [&] (int ii) { const auto& it = items[static_cast<size_t> (ii)]; return it.type == first.type && it.dots == 0 && ! it.tuplet.active(); })) return true;
+                }
+                return false;
+            };
+            // Notes its number cannot be for: four sixteenths and a 3.
+            const bool unfit = ! group.empty() && std::all_of (group.begin(), group.end(), [&] (int ii) {
+                const auto &it = items[static_cast<size_t> (ii)], &one = items[static_cast<size_t> (group.front())];
+                return it.type == one.type && it.dots == one.dots && it.staff == one.staff; }) && static_cast<int> (group.size()) % m.actual != 0 && m.actual % static_cast<int> (group.size()) != 0
+                && ! over (group, 0.8);
+            // All the notes of the beam, as many as it says.
+            if (! bracket && static_cast<int> (group.size()) == m.actual && over (group, 1.5)) whole = true;
+            if (group.empty() || (bracket && ! claimed) || unfit)
+            {
+                double nearest = 1e9;
+                std::vector<int> found;
+                auto partOf = [&] (int si) { const auto k = std::find (sys.staves.begin(), sys.staves.end(), si) - sys.staves.begin(); return k < static_cast<long> (sys.staves.size()) ? static_cast<int> (sys.partOfStaff[static_cast<size_t> (k)]) : -1; };
+                auto samePart = [&] (int si) { return partOf (si) == partOf (m.staff); };
+                for (int bi : beamSegs)
+                {
+                    const auto& b = page.segments[static_cast<size_t> (bi)];
+                    const double away = std::abs (b.yAt (std::clamp (m.cx, b.minX(), b.maxX())) - m.cy);
+                    if (m.cx < b.minX() || m.cx > b.maxX() || away > 12.0 * sp || away >= nearest) continue;
+                    std::vector<int> under;
+                    for (size_t i = 0; i < items.size(); ++i)
+                        if (items[i].stem >= 0 && std::find (sys.staves.begin(), sys.staves.end(), items[i].staff) != sys.staves.end() && samePart (items[i].staff)
+                            && std::any_of (stems[static_cast<size_t> (items[i].stem)].levels.begin(), stems[static_cast<size_t> (items[i].stem)].levels.end(), [&] (const auto& lv) { return std::find (lv.begin(), lv.end(), bi) != lv.end(); }))
+                            under.push_back (static_cast<int> (i));
+                    if (static_cast<int> (under.size()) != m.actual) continue;
+                    const auto& one = items[static_cast<size_t> (under.front())];
+                    double left = 1e9, right = -1e9;
+                    bool alike = true;
+                    for (int ii : under)
+                    {
+                        const auto& it = items[static_cast<size_t> (ii)];
+                        alike = alike && it.type == one.type && it.dots == 0 && ! it.tuplet.active() && ! it.small;
+                        left = std::min (left, it.x);
+                        right = std::max (right, it.x1);
+                    }
+                    if (! alike || std::abs ((left + right) * 0.5 - m.cx) > 1.5 * sp) continue;
+                    nearest = away;
+                    found = under;
+                }
+                // No beam joins them all: as many notes (or rests) alike, one after another, on the
+                // number's staff or on both staves of its part, with nothing else between them.
+                const auto at = std::find (sys.staves.begin(), sys.staves.end(), m.staff) - sys.staves.begin();
+                for (const bool both : { false, true })
+                {
+                    if (! found.empty()) break;
+                    double best = 1.0 * sp;
+                    for (int type = 2; type <= 6; ++type)
+                    {
+                        std::vector<int> run;
+                        for (size_t i = 0; i < items.size(); ++i)
+                        {
+                            const auto& it = items[i];
+                            const auto k = std::find (sys.staves.begin(), sys.staves.end(), it.staff) - sys.staves.begin();
+                            if (k >= static_cast<long> (sys.staves.size()) || it.small || it.type != type) continue;
+                            if (both ? sys.partOfStaff[static_cast<size_t> (k)] == sys.partOfStaff[static_cast<size_t> (at)] : it.staff == m.staff) run.push_back (static_cast<int> (i));
+                        }
+                        std::sort (run.begin(), run.end(), [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });
+                        for (size_t i = 0; i + static_cast<size_t> (m.actual) <= run.size(); ++i)
+                        {
+                            const std::vector<int> some (run.begin() + static_cast<long> (i), run.begin() + static_cast<long> (i) + m.actual);
+                            const auto &first = items[static_cast<size_t> (some.front())], &last = items[static_cast<size_t> (some.back())];
+                            const double off = std::abs ((first.x + last.x1) * 0.5 - m.cx);
+                            if (off >= best || first.bar != last.bar) continue;
+                            bool good = true;
+                            int notes = 0;
+                            for (size_t j = 0; j < some.size(); ++j)
+                            {
+                                const auto& it = items[static_cast<size_t> (some[j])];
+                                notes += ! it.rest;
+                                good = good && it.dots == 0 && ! it.tuplet.active() && std::abs ((it.y0 + it.y1) * 0.5 - m.cy) < 14.0 * sp
+                                    && (j == 0 || it.x - items[static_cast<size_t> (some[j - 1])].x > 0.7 * sp);
+                                // a beam that goes on past them is not theirs
+                                if (it.stem >= 0 && ! stems[static_cast<size_t> (it.stem)].levels.empty())
+                                    for (int bi : stems[static_cast<size_t> (it.stem)].levels.front())
+                                        good = good && page.segments[static_cast<size_t> (bi)].minX() > first.x - 0.8 * sp && page.segments[static_cast<size_t> (bi)].maxX() < last.x1 + 0.8 * sp;
+                            }
+                            for (const auto& o : items)
+                                if (o.bar == first.bar && ! o.rest && ! o.small && o.type != type && o.x > first.x - 0.7 * sp && o.x < last.x1
+                                    && std::any_of (some.begin(), some.end(), [&] (int ii) { return items[static_cast<size_t> (ii)].staff == o.staff && items[static_cast<size_t> (ii)].dir == o.dir; })) good = false;
+                            if (! good || notes * 2 < m.actual) continue;
+                            // Where one voice fills the bar without it, the number is another staff's.
+                            TimeSignature time = startTime[static_cast<size_t> (at)];
+                            for (int q = 0; q <= first.bar; ++q) if (out.staves[static_cast<size_t> (at)][static_cast<size_t> (q)].time) time = *out.staves[static_cast<size_t> (at)][static_cast<size_t> (q)].time;
+                            Fraction sum;
+                            for (const auto& o : items) if (o.bar == first.bar && o.staff == first.staff && ! o.grace && ! o.small) sum += itemDuration (o);
+                            if (sum == time.length() && std::all_of (some.begin(), some.end(), [&] (int ii) { return items[static_cast<size_t> (ii)].staff == first.staff; })) continue;
+                            best = off;
+                            found = some;
+                        }
+                    }
+                }
+                if (! found.empty()) { group = found; bracket = false; whole = true; }
+            }
+            if (std::getenv ("ANS_DEBUG_TUPLETS") != nullptr)
+            {
+                std::fprintf (stderr, "TUPLET page %d at %.1f,%.1f: %d, staff %d%s:", page.number + 1, m.cx, m.cy, m.actual, m.staff, bracket ? " bracket" : "");
+                for (int ii : group) std::fprintf (stderr, " %d/x%.1f", items[static_cast<size_t> (ii)].staff, items[static_cast<size_t> (ii)].x);
+                std::fprintf (stderr, "\n");
+            }
             if (group.empty()) continue;
             std::sort (group.begin(), group.end(), [&] (int a, int b) { return items[static_cast<size_t> (a)].x < items[static_cast<size_t> (b)].x; });
             // the two halves of a chord across both staves (joinStems) are one note of the group
@@ -3636,10 +3767,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
             };
             // Without a bracket the number stands over the middle of its notes,
             // which may be only some of the beam: "eighth, three sixteenths".
-            if (! bracket && ! group.empty())
+            if (! bracket && ! whole)
             {
-                double best = 0.8 * sp;
                 size_t from = 0, to = 0;
+                double best = 0.8 * sp;
                 for (size_t i = 0; i < group.size(); ++i)
                 {
                     Fraction sum;
@@ -3653,7 +3784,10 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         const Fraction unit = sum / Fraction (m.actual);      // a plain note value, 1/2^k
                         if (j == i || unit.n != 1 || (unit.d & (unit.d - 1)) != 0) continue;
                         const double off = std::abs ((items[static_cast<size_t> (group[i])].x + it.x1) * 0.5 - m.cx);
-                        if (off < best) { best = off; from = i; to = j + 1; }
+                        // All six under a 6, not the three in their middle that could be squeezed as well.
+                        if (off >= 0.8 * sp) continue;
+                        const bool wider = to > from && i <= from && j + 1 >= to, narrower = to > from && i >= from && j + 1 <= to;
+                        if (wider ? off < best + 0.4 * sp : off < best - (narrower ? 0.4 * sp : 0.0)) { best = off; from = i; to = j + 1; }
                     }
                 }
                 if (to > from) group = std::vector<int> (group.begin() + static_cast<long> (from), group.begin() + static_cast<long> (to));
@@ -3675,6 +3809,22 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 it.tuplet.stop = k + 1 == group.size() || (k + 2 == group.size() && joined (k + 1));
                 it.tuplet.bracket = bracket;
             }
+            // Notes on two staves are two voices when saved: each begins and ends its own
+            // share, and the number is shown once.
+            const int home = items[static_cast<size_t> (group.front())].staff;
+            if (std::any_of (group.begin(), group.end(), [&] (int ii) { return items[static_cast<size_t> (ii)].staff != home; }))
+                for (const int si : std::set<int> { m.staff, home, items[static_cast<size_t> (group.back())].staff })
+                {
+                    std::vector<int> share;
+                    for (int ii : group) if (items[static_cast<size_t> (ii)].staff == si) share.push_back (ii);
+                    for (size_t k = 0; k < share.size(); ++k)
+                    {
+                        auto& t = items[static_cast<size_t> (share[k])].tuplet;
+                        t.start = k == 0;
+                        t.stop = k + 1 == share.size();
+                        t.shown = si == home;
+                    }
+                }
         }
     }
 
@@ -4433,7 +4583,8 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                 const auto& B = items[static_cast<size_t> (b)];
                 const double apart = (B.x - A.x) / layout.staves[static_cast<size_t> (A.staff)].space;
                 // Of notes that begin together one can stand aside, by up to two heads.
-                if (apart > 1.6 && (A.offset > B.offset || (A.offset == B.offset && apart > 2.6))) clashes.push_back ({ a, b, ka, kb });
+                const bool oneWay = A.staff == B.staff && A.dir == B.dir && A.dir != 0 && ! A.rest && ! B.rest;
+                if (apart > 1.6 && (A.offset > B.offset || (A.offset == B.offset && (oneWay || apart > 2.6)))) clashes.push_back ({ a, b, ka, kb });
             }
         // The staff at odds with the most others is the one to look at.
         std::map<int, std::vector<Box>> wrong;

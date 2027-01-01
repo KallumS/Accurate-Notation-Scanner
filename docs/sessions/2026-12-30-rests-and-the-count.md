@@ -123,3 +123,19 @@ Still open: beats in crowded piano bars (369 unmarked bars), ties (543), rests (
 ![Before and after](../chord-ties-before-after.png)
 
 Still open: ties (395 unmarked bars), beats in crowded piano bars (370), rests (284).
+
+## 2027-01-01: notes on wrong beats, and whose number it is (0033)
+
+- The 370 bars were not mostly crowded piano bars, as they had been called: 176 were in string quartets, and twelve pieces held most of them.
+- 84 of them were right: MuseScore's file rounds odd lengths and starts some voices late. The count now takes both from the score.
+- Printing what each number had been matched to showed the real fault: in one song 68 of 88 numbers had no notes.
+- A warning for numbers still without notes marked 589 more bars to catch 10; two tests failed on it at once. Dropped.
+- A rule to prefer "as many as the number says" first spoiled bars by taking some notes out of the middle; the whole beam now comes first.
+- The first draft of the test score had two heads side by side instead of one, and the next hid the dot; the third shows one head and one dot.
+- One of the new checks of the count was wrong by my own slip (a bar of eight notes listed as nine); corrected from the bar as written.
+- 123 tests pass, three of them new, and three new checks of the count. The 200 small pieces did not change.
+
+![Before and after](../group-numbers-before-after.png)
+
+Still open: ties (393 unmarked bars), rests (284), wrong notes (223), beats (233, of which 158 hang on a number the page does not
+print); playback where parts count in different times at once.

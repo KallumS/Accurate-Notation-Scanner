@@ -12,10 +12,18 @@ against. For rests it is not always what MuseScore engraved (0023):
   a stretched length: an "eighth" that lasts two thirds of an eighth. What follows
   in the bar is then late or early.
 
+And for the time everything stands at (0033):
+
+- Lengths are whole numbers of a small unit, so seven notes in the time of four come out
+  a little too short or too long. The note itself (its value, dots and tuplet) says it exactly.
+- Where a staff counts in a time of its own, the way back to the start of the bar is
+  reckoned wrongly, and its other voices start late. The score says where each one starts.
+
 Only the score file is used, never what the reader read. A voice whose notes and
 rests do not agree one by one between the two files is left as it is, and counted;
 so is a whole piece (-1) whose parts or bars are not the same in number.
 """
+import math
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -26,8 +34,20 @@ VALUE.update({n: Fraction(1, 2 ** (k + 1)) for k, n in enumerate(("eighth", "16t
 GRACE = ("acciaccatura", "appoggiatura", "grace4", "grace8after", "grace16", "grace16after", "grace32", "grace32after")
 
 
-def score_voices(mscx):
-    """[part][staff in part][bar][voice] -> its chords and rests in order: None for a chord, or a rest's element"""
+def start_of(voice):
+    """Where in its bar a voice's first chord or rest stands, in quarters"""
+    at = Fraction(0)
+    for e in voice:
+        if e.tag in ("Chord", "Rest"):
+            break
+        if e.tag == "location" and e.find("fractions") is not None:
+            at += Fraction(e.findtext("fractions")) * 4
+    return at
+
+
+def score_voices(mscx, starts=None):
+    """[part][staff in part][bar][voice] -> its chords and rests in order: None for a chord, or a rest's element.
+    starts, if given, gets (part, staff in part, bar, voice) -> where the voice begins; not for MuseScore 2's files."""
     if mscx.endswith(".mscz"):
         with zipfile.ZipFile(mscx) as z:
             score = ET.fromstring(z.read(next(n for n in z.namelist() if n.endswith(".mscx"))))
@@ -42,6 +62,9 @@ def score_voices(mscx):
             bars = []
             for m in staves[s.get("id")].findall("Measure"):
                 voices = [list(v) for v in m.findall("voice")]
+                if starts is not None:
+                    for v, voice in enumerate(voices):
+                        starts[len(parts), len(mine), len(bars), v] = start_of(voice)
                 if not voices:      # MuseScore 2 writes the voice, as a track, on each chord and rest
                     voices = [[], [], [], []]
                     for e in m:
@@ -119,8 +142,87 @@ def correct(mscx, tree):
     return moved, timed, left
 
 
+def written(n):
+    """The length a note says it has: its value, dots and tuplet, in quarters; None if it says none"""
+    value = VALUE.get(n.findtext("type"))
+    if value is None or n.find("grace") is not None:
+        return None
+    q = Fraction(value) * (2 - Fraction(1, 2 ** len(n.findall("dot"))))
+    t = n.find("time-modification")
+    return q if t is None else q * Fraction(int(t.findtext("normal-notes")), int(t.findtext("actual-notes")))
+
+
+def settle(mscx, tree):
+    """Rounded lengths made exact, and voices begun where the score begins them; in place, after correct().
+    Returns (notes made exact, voices begun elsewhere)."""
+    starts = {}
+    parts, xparts = score_voices(mscx, starts), tree.getroot().findall("part")
+    same = len(parts) == len(xparts) and all(len(st) == len(xp.findall("measure")) for staves, xp in zip(parts, xparts) for st in staves)
+    exact = moved = 0
+    for p, xp in enumerate(xparts):
+        div, new, units = Fraction(1), {}, {1}
+        for xm in xp.findall("measure"):
+            for e in xm:
+                if e.tag == "attributes" and e.find("divisions") is not None:
+                    div = Fraction(e.findtext("divisions"))
+                    units.add(int(div))
+                elif e.tag == "note":
+                    q = written(e)
+                    if q is not None and 0 < abs(Fraction(e.findtext("duration")) / div - q) <= 1 / div:
+                        new[e] = q
+                        units.add(q.denominator)
+                        exact += 1
+        unit = math.lcm(*units)
+        div = Fraction(1)
+        for b, xm in enumerate(xp.findall("measure")):
+            was = now = Fraction(0)     # where the file is, and where it should be
+            seen, here = set(), list(xm)
+            for k, e in enumerate(here):
+                if e.tag == "attributes" and e.find("divisions") is not None:
+                    div = Fraction(e.findtext("divisions"))
+                    e.find("divisions").text = str(unit)
+                d = e.find("duration")
+                if d is None:
+                    continue
+                q = Fraction(d.text) / div
+                if e.tag == "backup":
+                    was -= q
+                    to, gap, voice = was, Fraction(0), None
+                    for f in here[k + 1:]:
+                        if f.tag == "backup":
+                            break
+                        if f.tag == "forward":
+                            gap += Fraction(f.findtext("duration")) / div
+                        if f.tag == "note":
+                            voice = int(f.findtext("voice", "1"))
+                            break
+                    if voice is not None and voice not in seen and same:
+                        st, v = divmod(voice - 1, 4)
+                        at = starts.get((p, st, b, v))
+                        if at is not None and at - gap >= 0 and at - gap != to:
+                            to = at - gap
+                            moved += 1
+                    q, now = now - to, to
+                    if q <= 0:          # it is there already, or the way is forward
+                        if q == 0:
+                            xm.remove(e)
+                            continue
+                        e.tag, q = "forward", -q
+                else:
+                    q0, q = q, new.get(e, q)
+                    if e.find("chord") is None:
+                        was += q0
+                        now += q
+                    if e.tag == "note":
+                        seen.add(int(e.findtext("voice", "1")))
+                d.text = str(int(q * unit))
+    return exact, moved
+
+
 if __name__ == "__main__":
     tree = ET.parse(sys.argv[2])
     result = correct(sys.argv[1], tree)
+    times = settle(sys.argv[1], tree)
     tree.write(sys.argv[3], encoding="UTF-8", xml_declaration=True)
-    print("rests moved to the staff they are drawn on: %d; rests given their written length: %d; voices left alone: %d" % result)
+    print("rests moved to the staff they are drawn on: %d; rests given their written length: %d; voices left alone: %d" % result
+          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times)

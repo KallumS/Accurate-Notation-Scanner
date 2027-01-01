@@ -212,6 +212,28 @@ TEST ("Of those ties only the one out of two grace notes is marked: a short slur
     for (const auto& i : c.read.issues) marked.insert (i.measureIndex + 1);
     CHECK ((marked == std::set<int> { 4 }));
 }
+TEST ("MuseScore: a 3 or 6 far from its notes, over no beam or over two; one head and one dot for two voices") { checkFixture ("ms_group_numbers"); }
+TEST ("A group of six on two staves: each voice begins and ends its share, and the 6 is shown once")
+{
+    // Bar 3: two sixes, each three notes below and three above (tools/layoutscore.py).
+    const auto c = convertPdf (fixture ("ms_group_numbers.pdf"));
+    std::map<int, std::pair<int, int>> ends;
+    int shown = 0;
+    for (const auto& e : c.read.score.parts.front().measures.at (2).events)
+    {
+        if (e.tuplet.actual != 6) continue;
+        ends[e.staff].first += e.tuplet.start;
+        ends[e.staff].second += e.tuplet.stop;
+        shown += e.tuplet.start && e.tuplet.shown;
+    }
+    CHECK ((ends == std::map<int, std::pair<int, int>> { { 1, { 2, 2 } }, { 2, { 2, 2 } } }));
+    CHECK_EQ (shown, 2);
+}
+TEST ("With every number of a group matched to its notes, nothing is marked")
+{
+    // Each of the five bars is full as printed (tools/layoutscore.py).
+    CHECK (convertPdf (fixture ("ms_group_numbers.pdf")).read.issues.empty());
+}
 TEST ("MuseScore: small notes that last as long as they look, a key between two repeats, a clef with a bracketed 8") { checkFixture ("ms_small_notes"); }
 TEST ("Only the eight grace notes with a stroke are grace notes, and the stroke is read")
 {

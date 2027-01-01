@@ -45,7 +45,7 @@ about particular notes, they are ringed on both. Cmd+G goes to the next one.
 
 The checks catch bars that make no musical sense. They cannot catch a mistake
 that does: **"passed every check" is not a promise that every note is right.**
-Of 242 scores that passed every check, 206 matched the original exactly.
+Of 253 scores that passed every check, 215 matched the original exactly.
 Proof-read anything that matters.
 
 Each score ends as one of these:
@@ -66,13 +66,13 @@ and method: [docs/ACCURACY.md](docs/ACCURACY.md).
 
 | Collection | Pieces | Notes | Exactly right | Bars wrong with no mark |
 | --- | ---: | ---: | ---: | ---: |
-| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 97.5% | 1.3% |
-| OpenScore String Quartets | 132 movements | 1.57 million | 99.1% | 0.3% |
-| Mozart piano sonatas | 58 movements | 122,000 | 99.1% | 0.7% |
-| Beethoven string quartets | 70 movements | 278,000 | 99.8% | 0.1% |
-| **All** | **1,609** | **3.46 million** | **98.5%** | **0.6%** |
+| OpenScore Lieder (voice and piano) | 1,349 | 1.49 million | 97.8% | 1.0% |
+| OpenScore String Quartets | 132 movements | 1.57 million | 99.2% | 0.2% |
+| Mozart piano sonatas | 58 movements | 122,000 | 99.2% | 0.5% |
+| Beethoven string quartets | 70 movements | 278,000 | 99.9% | 0.1% |
+| **All** | **1,609** | **3.46 million** | **98.7%** | **0.5%** |
 
-Measured on 31 December 2026. These PDFs all came from MuseScore 3; Dorico,
+Measured on 1 January 2027. These PDFs all came from MuseScore 3; Dorico,
 Sibelius, Finale and MuseScore 4 have not been measured yet. "Exactly right" is
 how much of the printed music was read.
 

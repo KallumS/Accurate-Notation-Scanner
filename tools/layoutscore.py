@@ -43,6 +43,9 @@ ms_small_notes   small notes that last as long as they look: they finish the bar
                  and time between two repeats (5-6); a clef with its 8 in brackets
 ms_chord_ties    ties of a chord moved clear of their notes (1), whole notes tied past another voice's note (2-3),
                  a tie from a grace note and one to a grace note (4), ties over very high notes (6-8)
+ms_group_numbers a 3 with no bracket over quarters (1) and over eighths with flags (2); a 6 over notes split between two
+                 beams and two staves (3); one head and one dot for two voices (4); a 3 of the left hand's that stands
+                 nearer to the four sixteenths above it (5)
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -525,6 +528,43 @@ chord_ties = [
     back("F7", "half", 2, "tie") + notes("E7 D7"),
 ]
 out["ms_chord_ties"] = score([part([1], "Voice", "G")], [staff(1, chord_ties, 0, "Chord ties", (5,))])
+
+# --- numbers of triplets and their like that stand far from their notes or have no beam to stand by
+def group(n, normal, base, inside, more=""):
+    return (f"<Tuplet><bracketType>2</bracketType>{more}<normalNotes>{normal}</normalNotes><actualNotes>{n}</actualNotes><baseNote>{base}</baseNote>"
+            f"<Number><style>Tuplet</style><text>{n}</text></Number></Tuplet>{inside}<endTuplet/>")
+
+
+def set_as(p, typ, inside): return f"<Chord>{inside}<durationType>{typ}</durationType>{note(p)}</Chord>"
+
+
+def flagged(s): return "".join(set_as(p, "eighth", "<BeamMode>no</BeamMode>") for p in s.split())
+
+
+def split_six(low, high):   # three on the lower staff, three on the upper, a beam for each three
+    a, b = low.split(), high.split()
+    return group(6, 4, "16th", "".join(set_as(p, "16th", "") for p in a)
+                 + "".join(set_as(p, "16th", ("<BeamMode>begin</BeamMode>" if k == 0 else "") + "<staffMove>-1</staffMove>") for k, p in enumerate(b)))
+
+
+HIDDEN = "<Rest><visible>0</visible><durationType>{}</durationType></Rest>"
+numbers_up = [
+    group(3, 2, "quarter", notes("G4 A4 B4")) + group(3, 2, "quarter", notes("C5 B4 A4")),
+    "".join(group(3, 2, "eighth", flagged(s)) for s in ("G4 A4 B4", "C5 D5 C5")) + notes("B4", "half"),
+    HIDDEN.format("half") + notes("E5 D5"),
+    two(beat("D5", "eighth", dots=1, stem="up") + beat("B4", "eighth", dots=1, stem="up") + beat("C5", "eighth", stem="up") + beat("G4", "half", stem="up"),
+        beat("D5", "16th", stem="down").replace("<Chord>", '<Chord><offset x="-2.4" y="0"/>') + beat("G4", "16th", stem="down") + beat("D4", "16th", stem="down")),
+    two(notes("E5 D5 C5 B4"), notes("E5 B4 G4 E4 D5 B4 G4 D4 C5 G4 E4 C4 B4 G4 D4 B3", "16th")),
+]
+numbers_down = [
+    notes("C3 G2", "half"),
+    notes("C3 G2", "half"),
+    split_six("C3 E3 G3", "C4 E4 G4") + split_six("D3 G3 B3", "D4 F4 B4") + notes("C3 G2"),
+    beat("B2", "eighth") + rest("16th") + notes("D4 B3 G3", "16th") + rest("eighth") + notes("G2", "half"),
+    "".join(group(3, 2, "eighth", notes(s, "eighth"), "<direction>1</direction>") for s in ("C3 G3 E3", "G2 D3 B2", "C3 G3 E3", "G2 D3 B2")),
+]
+out["ms_group_numbers"] = score([part([1, 2], "Piano", "GF", brace=2)],
+                                [staff(1, numbers_up, 0, "Numbers", (2, 4)), staff(2, numbers_down, 0)])
 
 if __name__ == "__main__":
     for name, text in out.items():

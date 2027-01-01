@@ -6,8 +6,9 @@
 import os, sys, tempfile, unittest
 import xml.etree.ElementTree as ET
 from collections import Counter
+from fractions import Fraction
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from truth import correct
+from truth import correct, settle
 try:
     import compare
 except ImportError:
@@ -86,6 +87,20 @@ def corrected(mscx, notes):
     return result, [(e.tag, e.findtext("staff"), e.findtext("duration")) for e in tree.getroot().find("part/measure") if e.tag != "attributes"]
 
 
+def settled(mscx, divisions, notes):
+    tree = ET.ElementTree(ET.fromstring(f'<score-partwise><part id="P1"><measure number="1"><attributes><divisions>{divisions}</divisions></attributes>'
+                                        + notes + "</measure></part></score-partwise>"))
+    with tempfile.NamedTemporaryFile("w", suffix=".mscx", delete=False) as f:
+        f.write(mscx)
+    try:
+        result = settle(f.name, tree)
+    finally:
+        os.unlink(f.name)
+    return result, [(e.tag, e.findtext("staff"), e.findtext("duration")) for e in tree.getroot().find("part/measure") if e.tag not in ("attributes", "backup")
+                    or (e.tag == "backup" and divisions == 6)]
+
+
+NEXT = "</voice><voice>"
 REST = "<Rest>{}<durationType>quarter</durationType></Rest>"
 CHORD = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note></Chord>"
 
@@ -120,6 +135,30 @@ class Truth(unittest.TestCase):
         result, notes = corrected(mscx, xnote(1, 1, 4, True))
         self.assertEqual(result, (0, 0, -1))
         self.assertEqual(notes, [("note", "1", "4")])
+
+    def test_seven_in_the_time_of_four_are_exact_sevenths(self):
+        # Seven 16ths in a quarter of 480 units are 68.57 each; the file says 69, and the way back 480.
+        mscx = score(1, [CHORD * 7 + NEXT + CHORD])
+        seven = ("<note><pitch><step>C</step><octave>4</octave></pitch><duration>69</duration><voice>1</voice><type>16th</type>"
+                 "<time-modification><actual-notes>7</actual-notes><normal-notes>4</normal-notes></time-modification><staff>1</staff></note>")
+        result, notes = settled(mscx, 480, seven * 7 + "<backup><duration>480</duration></backup>" + xnote(2, 1, 480))
+        self.assertEqual(result, (7, 1))        # the second voice began 3 units late
+        unit = Fraction(1, 3360)                # 480 and sevenths together
+        self.assertEqual([int(n[2]) * unit for n in notes], [Fraction(1, 7)] * 7 + [1])
+
+    def test_a_voice_begins_where_the_score_begins_it(self):
+        # Two quarters, and a way back of only one: the second voice would start on the second beat.
+        mscx = score(1, [CHORD + CHORD + NEXT + CHORD + CHORD])
+        result, notes = settled(mscx, 6, xnote(1, 1, 6) + xnote(1, 1, 6) + "<backup><duration>6</duration></backup>" + xnote(2, 1, 6) + xnote(2, 1, 6))
+        self.assertEqual(result, (0, 1))
+        self.assertEqual([n[2] for n in notes], ["6", "6", "12", "6", "6"])
+
+    def test_a_voice_that_starts_late_in_the_score_starts_late(self):
+        late = "<location><fractions>1/4</fractions></location>" + CHORD
+        mscx = score(1, [CHORD + CHORD + NEXT + late])
+        result, notes = settled(mscx, 6, xnote(1, 1, 6) + xnote(1, 1, 6) + "<backup><duration>6</duration></backup>" + xnote(2, 1, 6))
+        self.assertEqual(result, (0, 0))
+        self.assertEqual([n[2] for n in notes], ["6", "6", "6", "6"])
 
 
 if __name__ == "__main__":
