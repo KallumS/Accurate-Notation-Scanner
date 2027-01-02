@@ -96,6 +96,8 @@ struct Note
     bool cautionary = false;       // in brackets
     bool tieStart = false, tieStop = false;
     bool tieStartDrawn = false, tieStopDrawn = false;   // both its ends are on the page, drawn as a tie
+    int cutStart = 0, cutStop = 0;                      // a curve cut by the line's end that alone does not say it is a tie: its side, as below
+    int cutStartSlur = 0, cutStopSlur = 0;              // the number of the slur it was kept as
     int tieStartSides = 0, tieStopSides = 0;            // where those curves are: 1 above the note, 2 below, 3 one of each
     std::string notehead;          // "", "x", "diamond", "triangle", "slash"
     int line = 0;                  // staff position, half-spaces above the bottom line (for checking)

@@ -167,6 +167,48 @@ ans::Score violinAndPiano (const char* dynamic)
 }
 } // namespace
 
+// 2/4 in one part beside 6/8 in the other, two bars of each: both parts begin and end every bar together,
+// so a quarter of the 2/4 lasts as long as three eighths of the 6/8 (0039).
+TEST ("Playback: parts that count a bar in different times begin and end it together")
+{
+    ans::Score s;
+    s.parts.resize (2);
+    for (int p = 0; p < 2; ++p)
+    {
+        auto& part = s.parts[static_cast<size_t> (p)];
+        part.measures.resize (2);
+        ans::TimeSignature t;
+        t.beats = p == 0 ? 2 : 6;
+        t.beatType = p == 0 ? 4 : 8;
+        part.measures[0].time = t;
+        for (auto& m : part.measures)
+            for (int k = 0; k < t.beats; ++k)
+            {
+                ans::Event e;
+                e.duration = p == 0 ? ans::Fraction (1) : ans::Fraction (1, 2);
+                e.offset = e.duration * ans::Fraction (k);
+                ans::Note n;
+                n.pitch = { p, 4, 0 };
+                e.notes.push_back (n);
+                m.events.push_back (e);
+            }
+    }
+    std::vector<std::vector<double>> starts (2);
+    auto played = [&] { for (auto& v : starts) v.clear(); for (const auto& n : ans::perform (s).notes) starts[static_cast<size_t> (n.part)].push_back (n.start); };
+    played();
+    CHECK (starts[0] == (std::vector<double> { 0, 1.5, 3, 4.5 }));
+    CHECK (starts[1] == (std::vector<double> { 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5 }));
+
+    // A bar that one part does not fill is played as it was read: nothing is stretched to hide it.
+    s.parts[0].measures[0].events.pop_back();
+    played();
+    CHECK (starts[0] == (std::vector<double> { 0, 3, 4.5 }));
+    s.parts[0].measures[1].events.pop_back();
+    s.parts[1].measures[0].events.pop_back();
+    played();
+    CHECK (starts[1][5] == 2.5);
+}
+
 TEST ("Playback: a violin gets AutoCC's string curves; a piano gets none")
 {
     // AutoCC strings: CC1 starts at 85 and swells by 31, scaled 10% by

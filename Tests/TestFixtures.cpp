@@ -285,6 +285,43 @@ TEST ("MuseScore: ties moved far from their notes")
     checkFixture ("ms_far_ties");
     CHECK (convertPdf (fixture ("ms_far_ties.pdf")).read.issues.empty());
 }
+// Ties cut by the end of a line, the half on the next line too flat to tell by itself, and a slur cut alike (0039).
+TEST ("MuseScore: ties cut by a line's end with one half drawn flat")
+{
+    checkFixture ("ms_flat_halves");
+    const auto c = convertPdf (fixture ("ms_flat_halves.pdf"));
+    CHECK (c.read.issues.empty());
+    // and the halves of the two ties are not slurs as well: the score's one slur goes from bar 8 to bar 9.
+    // (Its end in bar 9 is not read yet, see 0039, so only bars 1-7 are checked here.)
+    std::set<int> slurs;
+    const auto& bars = c.read.score.parts.front().measures;
+    for (size_t b = 0; b < bars.size(); ++b)
+        for (const auto& e : bars[b].events)
+            for (const auto& a : e.articulations)
+                if (a.rfind ("slur:", 0) == 0) slurs.insert (static_cast<int> (b) + 1);
+    for (int b = 1; b <= 7; ++b) CHECK_EQ (slurs.count (b), size_t (0));
+}
+// Bars 2 and 5 last three beats under a 4/4, with triplets that have no number in two parts and in one (0039).
+// The page does not say so in signs, so the reader must at least say what it did, in the parts that have triplets.
+TEST ("MuseScore: a bar cut short whose triplets have no number")
+{
+    checkFixture ("ms_cut_short");
+    std::set<std::pair<int, int>> said, bars;    // part, bar
+    for (const auto& i : convertPdf (fixture ("ms_cut_short.pdf")).read.issues)
+    {
+        CHECK (i.page == 0 && ! i.box.empty());
+        bars.insert ({ 0, i.measureIndex + 1 });
+        if (i.level == Issue::Info) said.insert ({ i.part + 1, i.measureIndex + 1 });
+    }
+    CHECK ((said == std::set<std::pair<int, int>> { { 1, 2 }, { 2, 2 }, { 3, 5 } }));
+    CHECK ((bars == std::set<std::pair<int, int>> { { 0, 2 }, { 0, 5 } }));
+}
+// A dot that stands nearer to the other violin's staff than to its own note's (0039).
+TEST ("MuseScore: dots of very high and very low notes")
+{
+    checkFixture ("ms_far_dots");
+    CHECK (convertPdf (fixture ("ms_far_dots.pdf")).read.issues.empty());
+}
 // Two voices with no names (tools/layoutscore.py): one of them alone in bars 1-2 and in 5-6, both in 3-4.
 TEST ("Where the page does not say whose line it is, every bar of it is marked, for both who it could be")
 {

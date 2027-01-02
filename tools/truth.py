@@ -30,6 +30,11 @@ And for ties (0038):
 - Where two voices share a head, the tie can hang on the one whose note is over before the other end
   begins. It reaches nothing there. The other voice's note lasts until the tied one: the tie is that one's.
 
+And for a time signature that prints one thing and counts another (0039):
+
+- A staff can print 2/4 where the score counts 6/8, its notes in tuplets that are hidden. The page then shows
+  a bar of 2/4, and the lengths are given as printed. Only where the notes as written fill the printed time.
+
 Only the score file is used, never what the reader read. A voice whose notes and
 rests do not agree one by one between the two files is left as it is, and counted;
 so is a whole piece (-1) whose parts or bars are not the same in number.
@@ -403,12 +408,111 @@ def ties(mscx, tree):
     return hidden, moved
 
 
+def as_printed(mscx, tree):
+    """Bars whose staff prints another time than the score counts, their tuplets hidden, get the lengths the page
+    shows; in place, after settle(). Returns the staves' bars changed."""
+    if mscx.endswith(".mscz"):
+        with zipfile.ZipFile(mscx) as z:
+            score = ET.fromstring(z.read(next(n for n in z.namelist() if n.endswith(".mscx"))))
+    else:
+        score = ET.parse(mscx).getroot()
+    score = score.find("Score") if score.find("Score") is not None else score
+    staves = {s.get("id"): s.findall("Measure") for s in score.findall("Staff")}
+    parts, xparts = score.findall("Part"), tree.getroot().findall("part")
+    if len(parts) != len(xparts):
+        return 0
+    changed = 0
+    for part, xp in zip(parts, xparts):
+        mine, bars = [staves[s.get("id")] for s in part.findall("Staff")], xp.findall("measure")
+        if any(len(m) != len(bars) for m in mine):
+            continue
+        factors = [{} for _ in bars]        # bar -> staff -> what its lengths are multiplied by
+        for st, measures in enumerate(mine, 1):
+            counted = printed = None
+            run, sound = [], True           # the bars under one time signature, and whether the page's time holds in all
+            def close():
+                for at, f in run if sound else ():
+                    factors[at][st] = f
+            for b, m in enumerate(measures):
+                for t in m.iter("TimeSig"):
+                    n, d = (t.findtext(k) for k in ("sigN", "sigD"))
+                    if n is None:
+                        continue
+                    close()
+                    run, sound = [], True
+                    counted = Fraction(int(n) * 4, int(d))
+                    tn, td = t.findtext("textN") or "", t.findtext("textD") or ""
+                    if tn.isdigit() and td.isdigit():
+                        printed = Fraction(int(tn) * 4, int(td))
+                    elif t.findtext("visible") != "0" or printed is None:
+                        printed = counted
+                if printed in (None, counted) or m.get("len"):
+                    continue
+                factor, whole = printed / counted, True
+                for v in m.findall("voice"):
+                    inside = None           # the ratio of the outermost tuplet, if that is hidden
+                    depth = 0
+                    for e in v:
+                        if e.tag == "Tuplet":
+                            if depth == 0:
+                                inside = Fraction(int(e.findtext("actualNotes")), int(e.findtext("normalNotes"))) if e.findtext("visible") == "0" else None
+                            depth += 1
+                        elif e.tag == "endTuplet":
+                            depth -= 1
+                        elif e.tag == "Rest" and e.findtext("durationType") == "measure":
+                            pass
+                        elif e.tag in ("Chord", "Rest") and not any(e.find(g) is not None for g in GRACE) and (depth == 0 or inside != factor):
+                            whole = False
+                if whole:
+                    run.append((b, factor))
+                sound = sound and whole
+            close()
+        div = Fraction(1)
+        for b, xm in enumerate(bars):
+            for d in xm.iter("divisions"):
+                div = Fraction(d.text)
+            if not factors[b]:
+                continue
+            at = last = Fraction(0)
+            places = []                     # each note, where it begins and how long it lasts, as the page has it
+            for e in xm:
+                d = Fraction(e.findtext("duration", "0")) if e.tag in ("note", "backup", "forward") else 0
+                if e.tag == "backup":
+                    at -= d
+                elif e.tag == "forward":
+                    at += d
+                elif e.tag == "note":
+                    if e.find("chord") is None:
+                        last, at = at, at + d
+                    f = factors[b].get(int(e.findtext("staff", "1")), 1)
+                    places.append((e, last * f, d * f))
+            if any(x.denominator != 1 for _, *xs in places for x in xs):
+                continue
+            for e in list(xm):
+                if e.tag in ("backup", "forward"):
+                    xm.remove(e)
+            at = Fraction(0)
+            for e, start, lasts in places:
+                if e.find("chord") is None:
+                    if start != at:
+                        move = ET.Element("backup" if start < at else "forward")
+                        ET.SubElement(move, "duration").text = str(int(abs(start - at)))
+                        xm.insert(list(xm).index(e), move)
+                    at = start + lasts
+                if e.find("duration") is not None:
+                    e.find("duration").text = str(int(lasts))
+            changed += len(factors[b])
+    return changed
+
+
 if __name__ == "__main__":
     tree = ET.parse(sys.argv[2])
     result = correct(sys.argv[1], tree)
     times = settle(sys.argv[1], tree)
     spelled = spell(sys.argv[1], tree)
     tied = ties(sys.argv[1], tree)
+    printed = as_printed(sys.argv[1], tree)
     tree.write(sys.argv[3], encoding="UTF-8", xml_declaration=True)
     print("rests moved to the staff they are drawn on: %d; rests given their written length: %d; voices left alone: %d" % result
-          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times + "; sharps and flats as in the score: %d" % spelled + "; hidden ties taken out: %d; ties hung on the voice that reaches: %d" % tied)
+          + "; lengths made exact: %d; voices begun where the score begins them: %d" % times + "; sharps and flats as in the score: %d" % spelled + "; hidden ties taken out: %d; ties hung on the voice that reaches: %d" % tied
+          + "; bars given the lengths their printed time has: %d" % printed)

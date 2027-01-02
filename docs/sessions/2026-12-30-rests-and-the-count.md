@@ -202,3 +202,18 @@ Still open: ties (405 unmarked bars), beats (234), rests (213), lengths (184), s
 ![Before and after](../far-ties-before-after.png)
 
 Still open: ties (309 unmarked bars, many causes), beats (234), rests (213), lengths (184), sharps and flats (140), notes missing (109); playback where parts count in different times at once.
+
+## 2027-01-02: the rest of the ties, and beats (0039)
+
+- Of the 234 beat bars, 100 were the count's fault: the score counts one time and prints another.
+- The first count rule made three songs wrong that had been right. It now asks that every bar under the signature agrees.
+- The triplet rule was too wide twice: it took a missed rest for a sign of triplets, and then the eighths of a 6/8 bar. Both were narrowed.
+- Looking at one leftover bar found the best reader fix of the day: 293 dots had been lost because they stood nearer to the next staff.
+- The before-and-after picture showed each mended tie drawn twice, once as a slur. Mended before it was published. The test for it found that the far end of a real slur over a line's end
+  is lost; that is older, and still open.
+- Playback: parts that count a bar in different times now begin and end it together.
+- 139 tests pass, four of them new, and four new checks of the count. Of the 200 small pieces one changed, in both of its copies, for the better. Hairpins and dynamics did not change.
+
+![Before and after](../far-dots-before-after.png)
+
+Still open: ties (299 unmarked bars, many causes), rests (208), lengths (144), sharps and flats (139), beats (125), notes missing (109); slurs over a line's end; 203 dots that belong to no note.

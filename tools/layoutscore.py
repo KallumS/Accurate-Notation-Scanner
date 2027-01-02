@@ -60,6 +60,11 @@ ms_whose_line    two voices with no names over a piano: only one is shown (1-2),
                  say which, so every bar of the first and the last line must be marked for both, and none of the middle one
 ms_far_ties      ties moved far from their notes: one of a chord's, the others being in place (1, 3, 5), and one alone (2); a chord
                  with one note tied and a slur over it, which is no second tie (4, 6)
+ms_flat_halves   ties cut by a line's end, the half on the next line too flat to tell from a slur by itself (2-3, 5-6), and a slur
+                 cut the same way between two other notes (8-9)
+ms_cut_short     a bar of three beats in 4/4, as at a repeat (2, 5): where two parts have groups of three eighths with no number, the
+                 others having three quarters (2), and where one has (5); an ordinary bar of six eighths and a quarter's rest (3)
+ms_far_dots      dotted notes of two violins, so high in the lower (2) and so low in the upper (5) that their dots stand nearer to the other
 ms_small_unsure  a small note that begins where nothing else does (2)
 """
 import os
@@ -649,6 +654,9 @@ out["ms_unsure_sign"] = score([part([1, 2], "Piano", "GF", brace=2)], [staff(1, 
 CLOSE = "<minSystemDistance>6.5</minSystemDistance><maxSystemDistance>6.5</maxSystemDistance><enableVerticalSpread>0</enableVerticalSpread>"
 near = [notes("E5 D5 C5 B4"), notes("G4 C4 D3 C4"), notes("G4 A4 B4 C5"), notes("B4 A4 G4 F4"), notes("E5 D5 C5 B4"), notes("G4 A4 B4 C5"), notes("C5 D5 A6 D5"), notes("C5", "whole")]
 out["ms_near_next_line"] = score([part([1], "Violin", "G")], [staff(1, near, 0, "Near the next line", (3, 6))], CLOSE)
+dots_up = [notes("E5 D5 C5 B4"), notes("C5", "whole"), notes("G4 A4 B4 C5"), notes("B4 A4 G4 F4"), notes("G4") + beat("D3", "quarter", dots=1) + notes("E4", "eighth") + notes("C4"), notes("C5", "whole")]
+dots_down = [notes("G4 F4 E4 D4"), notes("C5") + beat("A6", "quarter", dots=1) + notes("C6", "eighth") + notes("D5"), notes("E4 F4 G4 E4"), notes("G4 F4 E4 D4"), notes("G4", "whole"), notes("E4", "whole")]
+out["ms_far_dots"] = score([part([1], "Violin I", "G"), part([2], "Violin II", "G")], [staff(1, dots_up, 0, "Far dots", (3,)), staff(2, dots_down, 0)])
 one = [notes("E5 D5 C5 B4"), notes("C5 D5", "half"), notes("E5 D5 C5 D5"), notes("E5", "whole"), REST, REST]
 other = [REST, REST, notes("C5 B4 A4 B4"), notes("C5", "whole"), notes("G4 A4 B4 C5"), notes("C5", "whole")]
 out["ms_whose_line"] = score([part([1], "", "G", HIDE), part([2], "", "G", HIDE), part([3, 4], "Piano", "GF", brace=2)],
@@ -677,6 +685,36 @@ away = [
     notes("C5", "whole"),
 ]
 out["ms_far_ties"] = score([part([1], "Piano", "G")], [staff(1, away, 0, "Far ties", (3,))])
+
+# --- ties cut by a line's end, one half drawn flat
+def halved(p, typ, k, flat):    # the tie's second half is so many spaces flatter than it was drawn
+    return beat(p, typ, tie=(0, k), moved="<TieSegment no=\"0\"/>" + f'<TieSegment no="1"><o2 x="0" y="{flat}"/><o3 x="0" y="{flat}"/></TieSegment>')
+
+
+flat_halves = [
+    notes("G4 A4 B4 C5"),
+    notes("C5 B4") + halved("A4", "half", 2, -0.35),
+    back("A4", "half", 2, "tie") + notes("B4 G4"),
+    notes("E5 D5 C5 B4"),
+    notes("C5 B4") + halved("E5", "half", 2, 0.35),
+    back("E5", "half", 2, "tie") + notes("D5 C5"),
+    notes("G4 A4 B4 C5"),
+    notes("C5 B4") + over("A4", "half", 2, "slur"),
+    back("F4", "half", 2, "slur") + notes("G4 E4"),
+]
+out["ms_flat_halves"] = score([part([1], "Voice", "G")], [staff(1, flat_halves, 0, "Flat halves", (2, 5, 8))])
+
+# --- a bar cut short at a repeat, with triplets that have no number
+def threes(s): return "".join(group(3, 2, "eighth", notes(" ".join(b), "eighth"), "<numberType>2</numberType>") for b in zip(*[iter(s.split())] * 3))
+
+
+short_top = [notes("C5 B4 A4 G4"), threes("G4 A4 B4 C5 D5 E5") + notes("F5"), notes("C5 D5 E5 D5 C5 B4", "eighth") + rest("quarter"), notes("C5 B4 A4 G4"),
+             notes("C5 D5 E5"), notes("C5", "whole")]
+short_mid = [notes("G4 G4 F4 E4"), threes("E4 F4 G4 A4 B4 C5") + notes("D5"), notes("G4 F4 E4 D4"), notes("G4 G4 F4 E4"), notes("E4 F4 G4"), notes("E4", "whole")]
+short_low = [notes("C4 D4 F4 C4"), notes("C4 G4 B4"), notes("C4 D4 E4 F4"), notes("C4 D4 F4 C4"), threes("C4 D4 E4 F4 G4 A4") + notes("B4"), notes("C4", "whole")]
+short_deep = [notes("C3 G3 F3 C3"), notes("C3 E3 G3"), notes("C3", "whole"), notes("C3 G3 F3 C3"), notes("C3 E3 G3"), notes("C3", "whole")]
+out["ms_cut_short"] = score([part([k], n, c) for k, (n, c) in enumerate((("Violin I", "G"), ("Violin II", "G"), ("Viola", "G"), ("Cello", "F")), 1)],
+                            [lasting(lasting(staff(k, b, 0, "Cut short", (3,)), 5, 3), 2, 3) for k, b in enumerate((short_top, short_mid, short_low, short_deep), 1)])
 
 if __name__ == "__main__":
     for name, text in out.items():

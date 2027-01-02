@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from fractions import Fraction
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import truth
 from truth import correct, settle, spell, ties
 try:
     import compare
@@ -274,6 +275,52 @@ class Ties(unittest.TestCase):
 
     def test_a_tie_that_no_voice_brings_to_an_end_stays(self):
         self.assertEqual(tied([[(1, ["start"])], [(2, []), (2, [])]]), ((0, 0), [[["start"]], [[], []]]))
+
+
+
+def as_printed(staves, sizes=None):
+    """One part, its staves one after the other in each bar. staves: for each, its time signature's inside and its bars, each a
+    list of (hidden ratio or None, written lengths). Returns the count changed and the lengths each bar then has."""
+    unit, base = 48, {2: "half", 1: "quarter", 0.5: "eighth"}
+    mscx, bars = "", [""] * len(staves[0][1])
+    for st, (sig, content) in enumerate(staves, 1):
+        mscx += f'<Staff id="{st}">'
+        for b, (ratio, lengths) in enumerate(content):
+            inside = "".join(f"<Chord><durationType>{base[d]}</durationType></Chord>" for d in lengths)
+            if ratio:
+                n, d, visible = ratio
+                inside = f"<Tuplet>{'' if visible else '<visible>0</visible>'}<normalNotes>{d}</normalNotes><actualNotes>{n}</actualNotes></Tuplet>{inside}<endTuplet/>"
+            mscx += "<Measure><voice>" + (f"<TimeSig>{sig}</TimeSig>" if b == 0 else "") + inside + "</voice></Measure>"
+            scale = ratio[1] / ratio[0] if ratio else 1
+            sounding = [round(d * scale * unit) for d in lengths]
+            back = f"<backup><duration>{bar_total}</duration></backup>" if st > 1 and (bar_total := sum(round(x * (staves[st - 2][1][b][0][1] / staves[st - 2][1][b][0][0] if staves[st - 2][1][b][0] else 1) * unit) for x in staves[st - 2][1][b][1])) else ""
+            bars[b] += back + "".join(f"<note><duration>{x}</duration><voice>{st}</voice><staff>{st}</staff></note>" for x in sounding)
+        mscx += "</Staff>"
+    mscx = "<museScore><Score><Part>" + "".join(f'<Staff id="{k}"/>' for k in range(1, len(staves) + 1)) + "</Part>" + mscx + "</Score></museScore>"
+    tree = ET.ElementTree(ET.fromstring("<score-partwise><part>" + "".join(
+        "<measure>" + (f"<attributes><divisions>{unit}</divisions></attributes>" if b == 0 else "") + x + "</measure>" for b, x in enumerate(bars)) + "</part></score-partwise>"))
+    with tempfile.NamedTemporaryFile("w", suffix=".mscx") as f:
+        f.write(mscx)
+        f.flush()
+        n = truth.as_printed(f.name, tree)
+    return n, [[int(x.findtext("duration")) / unit for x in m.findall("note")] for m in tree.iter("measure")]
+
+
+# A staff that prints one time signature while the score counts another (0039).
+class Printed(unittest.TestCase):
+    TWO = "<sigN>6</sigN><sigD>8</sigD><textN>2</textN><textD>4</textD>"     # prints 2/4, counts 6/8
+
+    def test_hidden_duplets_under_a_printed_time_last_as_printed(self):
+        self.assertEqual(as_printed([(self.TWO, [((2, 3, 0), [1, 1]), ((2, 3, 0), [1, 0.5, 0.5])])]), (2, [[1, 1], [1, 0.5, 0.5]]))
+
+    def test_a_staff_beside_it_in_its_own_time_is_left_alone(self):
+        self.assertEqual(as_printed([(self.TWO, [((2, 3, 0), [1, 1])]), ("<sigN>6</sigN><sigD>8</sigD>", [(None, [1, 0.5, 1, 0.5])])]), (1, [[1, 1, 1, 0.5, 1, 0.5]]))
+
+    def test_a_number_that_is_printed_says_the_page_does_not_mean_it(self):
+        self.assertEqual(as_printed([(self.TWO, [((2, 3, 1), [1, 1])])]), (0, [[1.5, 1.5]]))
+
+    def test_one_bar_that_does_not_fit_leaves_all_under_that_signature_alone(self):
+        self.assertEqual(as_printed([(self.TWO, [((2, 3, 0), [1, 1]), (None, [2, 1])])]), (0, [[1.5, 1.5], [2, 1]]))
 
 
 if __name__ == "__main__":

@@ -167,6 +167,34 @@ Performance perform (const Score& score)
 
     // Where each bar starts: the longest voice in any part (a pickup is short).
     const size_t bars = score.parts.front().measures.size();
+    // Parts can count the same bar in different times, 2/4 beside 6/8, each printed in its own
+    // staff. They begin and end it together: the shorter one is spread over it (0039).
+    std::vector<std::vector<double>> spread (score.parts.size(), std::vector<double> (bars, 1.0));
+    {
+        std::vector<double> own (score.parts.size(), 4.0);
+        for (size_t b = 0; b < bars; ++b)
+        {
+            const TimeSignature* any = nullptr;
+            for (const auto& part : score.parts)
+                if (any == nullptr && b < part.measures.size() && part.measures[b].time) any = &*part.measures[b].time;
+            double longest = 0;
+            std::vector<double> lasts (score.parts.size(), 0.0);
+            bool full = true;       // every part fills the time it prints
+            for (size_t p = 0; p < score.parts.size(); ++p)
+            {
+                if (b >= score.parts[p].measures.size()) continue;
+                const auto& m = score.parts[p].measures[b];
+                if (m.time) own[p] = m.time->length().value();
+                else if (any != nullptr) own[p] = any->length().value();
+                for (const auto& e : m.events)
+                    if (! e.grace) lasts[p] = std::max (lasts[p], (e.offset + e.duration).value());
+                full = full && (lasts[p] == 0 || std::abs (lasts[p] - own[p]) < 1e-6);
+                longest = std::max (longest, lasts[p]);
+            }
+            for (size_t p = 0; full && p < score.parts.size(); ++p)
+                if (lasts[p] > 0) spread[p][b] = longest / lasts[p];
+        }
+    }
     out.barPlayed = playOrder (score);
     double t = 0;
     for (int played : out.barPlayed)
@@ -220,8 +248,8 @@ Performance perform (const Score& score)
                         if (v > 0) velocityOfStaff[d.staff] = v;
                     }
                 const int velocity = velocityOfStaff.count (e->staff) ? velocityOfStaff[e->staff] : 80;
-                double start = barT + e->offset.value();
-                double length = e->duration.value();
+                double start = barT + e->offset.value() * spread[p][b];
+                double length = e->duration.value() * spread[p][b];
                 if (e->grace)
                 {
                     length = 0.125;

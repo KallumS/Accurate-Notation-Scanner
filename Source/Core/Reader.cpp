@@ -330,6 +330,8 @@ public:
     std::vector<bool> glyphUsed;
     std::vector<TieLink> ties;
     std::map<size_t, int> slurCurves;     // the curves read as slurs, and each one's number
+    std::map<int, size_t> cutStartCurve, cutStopCurve;      // and which curve it is
+    std::map<int, int> cutStart, cutStop;    // heads by a half of a curve cut by the line's end, and its side (0039)
     std::set<int> eitherCurve;            // heads joined by a curve whose place says tie and height slur, or the reverse
     int slurCounter = 0;
 
@@ -349,6 +351,7 @@ private:
     void findDots();
     void findTies();
     void findMovedTies (std::set<int>& used, std::vector<std::pair<int, int>>& tieCurve);
+    void findCutTies (const std::set<int>& used);
     bool twoVoices (int head) const;
     bool besideIt (int a, int b) const;
     bool nextTo (int a, int b) const;
@@ -1198,10 +1201,20 @@ void PageReader::findDots()
                 if (! level) continue;
                 if (it.x1 > bestX) { bestX = it.x1; best = static_cast<int> (i); }
             }
+            // High above its own staff or deep below it, a note's dot can stand nearer to the next one (0039).
+            if (best < 0)
+                for (size_t i = 0; i < items.size(); ++i)
+                {
+                    const auto& it = items[i];
+                    if (it.rest || it.staff == st || layout.staves[static_cast<size_t> (it.staff)].system != layout.staves[static_cast<size_t> (st)].system) continue;
+                    if (it.x1 > dots[d].x + 0.1 * sp || dots[d].x - it.x1 > (it.small ? 1.6 : 2.4) * sp || it.x1 <= bestX) continue;
+                    if (std::any_of (it.heads.begin(), it.heads.end(), [&] (int h) { return std::abs (heads[static_cast<size_t> (h)].y - dots[d].y) <= 0.6 * sp; }))
+                        { bestX = it.x1; best = static_cast<int> (i); }
+                }
             if (best < 0) continue;
             owner[d] = best;
             chain[d] = 1;
-            firstDots.push_back ({ st, dots[d].x, dots[d].y });
+            firstDots.push_back ({ items[static_cast<size_t> (best)].staff, dots[d].x, dots[d].y });
         }
         glyphUsed[static_cast<size_t> (dots[d].glyph)] = true;
         auto& it = items[static_cast<size_t> (owner[d])];
@@ -1523,6 +1536,46 @@ void PageReader::findMovedTies (std::set<int>& used, std::vector<std::pair<int, 
     }
 }
 
+// Halves of curves cut by the end of a line that findTies left: too flat, too far or too tilted to be
+// told alone. Which note each is at is kept, for when the other half is known (0039).
+void PageReader::findCutTies (const std::set<int>& used)
+{
+    auto has = [&] (int h, int side, bool start) {
+        return std::any_of (ties.begin(), ties.end(), [&] (const TieLink& t) { return (start ? t.from : t.to) == h && t.side == side; });
+    };
+    for (size_t c = 0; c < page.curves.size(); ++c)
+    {
+        if (used.count (static_cast<int> (c))) continue;
+        const auto& cv = page.curves[c];
+        const int st = nearestStaff (cv.left.x, cv.left.y);
+        if (st < 0) continue;
+        const auto& staff = layout.staves[static_cast<size_t> (st)];
+        const double sp = staff.space, tilt = (cv.right.y - cv.left.y) / sp;
+        if (std::abs (tilt) >= 0.8 || drawnAs (tilt, cv.box.width() / sp, cv.box.height() / sp) < 0) continue;
+        const int side = (cv.left.y + cv.right.y) * 0.5 > cv.box.cy() ? 1 : 2;
+        const auto& sys = layout.systems[static_cast<size_t> (staff.system)];
+        double first = 1e9, last = 0;   // the notes and rests of this line of music
+        for (const auto& it : items)
+            if (layout.staves[static_cast<size_t> (it.staff)].system == staff.system && ! it.small) { first = std::min (first, it.x); last = std::max (last, it.x); }
+        const double end = sys.bars.empty() || last > sys.bars.back().x1 ? sys.x1 : std::min (sys.x1, sys.bars.back().x0);
+        const bool start = cv.right.x >= end - 2.5 * sp;
+        if (! start && cv.left.x > first) continue;
+        const double x = start ? cv.left.x : cv.right.x, y = start ? cv.left.y : cv.right.y;
+        int best = -1;
+        double nearest = 2.5 * sp;
+        for (size_t i = 0; i < heads.size(); ++i)
+        {
+            const int h = static_cast<int> (i);
+            const auto& hd = heads[i];
+            if (hd.small || layout.staves[static_cast<size_t> (hd.staff)].system != staff.system || has (h, side, start)) continue;
+            if (start ? x < hd.x0 + 0.5 * sp || x > hd.x1 + 2.1 * sp : x < hd.x0 - 2.1 * sp || x > hd.x0 + 0.7 * sp) continue;
+            const double d = std::abs (hd.y - y) + ((hd.y > y) == (side == 1) ? 0.0 : sp);
+            if (d < nearest && (start ? cutStart : cutStop).count (h) == 0) { nearest = d; best = h; }
+        }
+        if (best >= 0) { (start ? cutStart : cutStop)[best] |= side; (start ? cutStartCurve : cutStopCurve)[best] = c; }
+    }
+}
+
 void PageReader::findTies()
 {
     std::set<int> used;
@@ -1771,6 +1824,7 @@ void PageReader::findTies()
         }
     }
     }
+    findCutTies (used);
     findSlurs (used);
 }
 
@@ -3678,6 +3732,8 @@ SystemRead PageReader::readSystem (int systemIndex, std::vector<StaffState>& sta
                         if (t.to == h) { n.tieStop = true; tiedIn = true; n.tieStopDrawn = n.tieStopDrawn || t.shaped; n.tieStopSides |= t.side; }
                     for (const auto& t : ties)
                         if (t.from == h) { n.tieStart = true; n.tieStartDrawn = n.tieStartDrawn || t.shaped; n.tieStartSides |= t.side; }
+                    if (const auto at = cutStart.find (h); at != cutStart.end()) { n.cutStart = at->second; if (const auto sl = slurCurves.find (cutStartCurve[h]); sl != slurCurves.end()) n.cutStartSlur = sl->second; }
+                    if (const auto at = cutStop.find (h); at != cutStop.end()) { n.cutStop = at->second; if (const auto sl = slurCurves.find (cutStopCurve[h]); sl != slurCurves.end()) n.cutStopSlur = sl->second; }
                     if (eitherCurve.count (h) > 0)
                         bar.problems.push_back ({ Issue::Warning, "The curve between these two equal notes is placed as a tie and drawn as high as a slur, or the other way round; check which it is.", { n.box } });
                     if (shown != 99)
@@ -6019,6 +6075,29 @@ ReadResult readScore (const std::vector<PageInk>& pages)
                 if (r.note->tieStop)
                     for (const auto& o : notes)
                         if (o.note->tieStop && others (r, o, r.note->tieStopSides)) { r.note->tieStop = false; break; }
+            // A curve cut by the end of a line, and one cut by the start of the next, on the same side of
+            // the same note: together they say what neither says alone (0039).
+            for (auto& r : notes)
+                for (auto& o : notes)
+                {
+                    if (o.at != r.end || o.bar != r.bar + 1 || ! samePitch (*o.note, *r.note)) continue;
+                    const int from = r.note->cutStart | (r.note->tieStart ? r.note->tieStartSides : 0);
+                    const int to = o.note->cutStop | (o.note->tieStop ? o.note->tieStopSides : 0);
+                    if ((from & to) == 0 || (r.note->tieStart && o.note->tieStop)) continue;
+                    r.note->tieStart = o.note->tieStop = true;
+                    // alone each half was kept as the end of a slur: it is not one
+                    auto noSlur = [&] (size_t bar, int number) {
+                        const auto name = ":" + std::to_string (number);
+                        for (auto& e : part.measures[bar].events)
+                            if (number > 0 && e.staff == staff)
+                                e.articulations.erase (std::remove_if (e.articulations.begin(), e.articulations.end(), [&] (const std::string& x) {
+                                    return x == "slur:start" + name || x == "slur:stop" + name; }), e.articulations.end());
+                    };
+                    if ((r.note->cutStart & from & to) != 0) noSlur (r.bar, r.note->cutStartSlur);
+                    if ((o.note->cutStop & from & to) != 0) noSlur (o.bar, o.note->cutStopSlur);
+                    r.note->tieStartSides |= from & to;
+                    o.note->tieStopSides |= from & to;
+                }
             for (auto& r : notes)
             {
                 if (! r.note->tieStart || r.note->tieStartDrawn) continue;
@@ -6097,6 +6176,128 @@ ReadResult readScore (const std::vector<PageInk>& pages)
     }
 
     joinHairpins (parts, result.issues);
+
+    // In a bar cut short, as at a repeat, one staff can fill the time signature with groups of three
+    // that have no number. The others, set against it, are then left with holes that no rest fills. If
+    // as triplets the groups last exactly as long as what every other staff holds, they are triplets,
+    // and the others follow on without the holes (0039).
+    bool threes8 = false;      // in 6/8 and its like three eighths are a beat, and say nothing
+    if (! parts.empty())
+        for (size_t b = 0; b < parts.front().measures.size(); ++b)
+        {
+            for (const auto& part : parts)
+                if (b < part.measures.size() && part.measures[b].time) { threes8 = part.measures[b].time->beatType >= 8 && part.measures[b].time->beats % 3 == 0; break; }
+            if (threes8) continue;
+            struct Line { std::vector<Event*> events; Fraction holds, end; bool tuplets = false; };
+            std::map<std::pair<size_t, int>, std::map<int, Line>> staves;      // part and staff, then voice
+            for (size_t p = 0; p < parts.size(); ++p)
+                if (b < parts[p].measures.size())
+                    for (auto& e : parts[p].measures[b].events)
+                    {
+                        if (e.measureRest) continue;
+                        auto& line = staves[{ p, e.staff }][e.voice];
+                        line.events.push_back (&e);
+                        line.tuplets = line.tuplets || e.tuplet.active();
+                        if (e.grace) continue;
+                        line.holds += e.duration;
+                        line.end = std::max (line.end, e.offset + e.duration);
+                    }
+            std::vector<Line*> full, holed, partial;
+            for (auto& [at, voices] : staves)
+                for (auto& [voice, line] : voices)
+                {
+                    std::stable_sort (line.events.begin(), line.events.end(), [] (const Event* a, const Event* c) { return a->offset < c->offset; });
+                    (line.holds == line.end ? full : holed).push_back (&line);
+                }
+            if (full.empty() || holed.size() < 2) continue;
+            const Fraction bar = full.front()->end;
+            Fraction lasts;
+            for (const auto* l : holed) lasts = std::max (lasts, l->holds);
+            // a second voice need not fill the bar: its notes go with those of the others
+            partial.assign (std::stable_partition (holed.begin(), holed.end(), [&] (const Line* l) { return l->holds == lasts; }), holed.end());
+            holed.resize (holed.size() - partial.size());
+            bool agree = lasts < bar && holed.size() >= 2;     // one hole alone can be a rest that was missed
+            std::map<Fraction, Fraction> beats;
+            for (const auto* l : holed)
+            {
+                agree = agree && l->end == bar && ! l->tuplets && l->events.front()->offset == Fraction();
+                Fraction now;
+                for (const auto* e : l->events)
+                {
+                    agree = agree && beats.emplace (e->offset, now).first->second == now;
+                    if (! e->grace) now += e->duration;
+                }
+            }
+            for (const auto* l : partial)
+                for (const auto* e : l->events) agree = agree && beats.count (e->offset) > 0 && beats[e->offset] + e->duration <= lasts;
+            std::vector<std::set<size_t>> threes;      // of each full line, its notes that are in a three
+            for (const auto* l : full)
+            {
+                threes.emplace_back();
+                // a line already as long as the others, or one of groups of three
+                if (l->end == lasts) continue;
+                const auto& events = l->events;
+                Fraction saved;
+                for (size_t i = 0; i < events.size();)
+                {
+                    size_t n = 1;
+                    if (! events[i]->beams.empty() && events[i]->beams[0] == 1)
+                        while (i + n < events.size() && ! events[i + n - 1]->beams.empty() && events[i + n - 1]->beams[0] != 3) ++n;
+                    bool same = n == 3 || n == 6;
+                    for (size_t k = i; k < i + n; ++k)
+                        same = same && events[k]->type == events[i]->type && events[k]->dots == 0 && ! events[k]->grace && ! events[k]->rest;
+                    if (same)
+                        for (size_t k = i; k < i + n; ++k) { threes.back().insert (k); saved += events[k]->duration * Fraction (1, 3); }
+                    i += n;
+                }
+                agree = agree && l->end == bar && ! l->tuplets && ! threes.back().empty() && bar - saved == lasts;
+            }
+            if (! agree) continue;
+            std::map<std::pair<size_t, int>, std::map<Fraction, Fraction>> moved;      // where a dynamic or a word now stands
+            auto close = [&] (Line& l, const std::set<size_t>& three)
+            {
+                Fraction now;
+                size_t in = 0;
+                for (size_t i = 0; i < l.events.size(); ++i)
+                {
+                    auto& e = *l.events[i];
+                    e.offset = now;
+                    if (three.count (i) > 0)
+                    {
+                        e.tuplet.actual = 3;
+                        e.tuplet.normal = 2;
+                        e.tuplet.shown = false;
+                        e.tuplet.start = in % 3 == 0;
+                        e.tuplet.stop = in % 3 == 2;
+                        e.duration = e.duration * Fraction (2, 3);
+                        ++in;
+                    }
+                    if (! e.grace) now += e.duration;
+                }
+            };
+            std::map<const Event*, Fraction> before;
+            for (auto& [at, voices] : staves) for (auto& [voice, line] : voices) for (const auto* e : line.events) before[e] = e->offset;
+            for (size_t k = 0; k < full.size(); ++k) close (*full[k], threes[k]);
+            for (size_t p = 0; p < parts.size(); ++p)      // said once for each part that has some
+                for (auto& [at, voices] : staves)
+                    if (at.first == p && std::any_of (voices.begin(), voices.end(), [] (const auto& v) { return std::any_of (v.second.events.begin(), v.second.events.end(), [] (const Event* e) { return e->tuplet.active(); }); }))
+                    {
+                        const auto& places = parts[p].measures[b].places;
+                        const auto place = static_cast<size_t> (at.second - 1) < places.size() ? places[static_cast<size_t> (at.second - 1)] : PlaceOnPage {};
+                        result.issues.push_back ({ Issue::Info, place.page, place.box, static_cast<int> (b), static_cast<int> (p),
+                                                   "Triplets without a printed 3 were read as triplets: the bar only adds up with the other parts that way." });
+                        break;
+                    }
+            for (auto* l : holed) close (*l, {});
+            for (auto* l : partial) for (auto* e : l->events) e->offset = beats[e->offset];
+            for (auto& [at, voices] : staves)
+                for (auto& [voice, line] : voices)
+                    for (const auto* e : line.events) moved[at].emplace (before[e], e->offset);
+            for (size_t p = 0; p < parts.size(); ++p)
+                if (b < parts[p].measures.size())
+                    for (auto& d : parts[p].measures[b].directions)
+                        if (const auto at = moved[{ p, d.staff }].find (d.offset); at != moved[{ p, d.staff }].end()) d.offset = at->second;
+        }
 
     // The bar check, and the pickup.
     if (! parts.empty())

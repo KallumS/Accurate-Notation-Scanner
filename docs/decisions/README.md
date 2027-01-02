@@ -43,3 +43,4 @@ numbered, not edited to stay true: a reversed decision gains a pointer.
 | [0036](0036-sharps-and-flats.md) | New keys, signs that are two in one, and sharps and flats the engraver's file lost | Accepted |
 | [0037](0037-missing-notes.md) | Notes the file hides, notes near the next line of music, and whose a line is | Accepted |
 | [0038](0038-far-ties.md) | Ties moved far from their notes, and ties the file hides or hangs on the wrong voice | Accepted |
+| [0039](0039-beats.md) | Notes on the wrong beat, ties cut by a line's end, and parts that count in different times | Accepted |
